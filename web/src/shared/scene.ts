@@ -111,6 +111,15 @@ export interface RuaBinding {
   arms: Record<string, RuaArm>
 }
 
+/** Where a scene sits in the course and in the field; the backend's `classification`. */
+export interface SceneClassification {
+  /** The lessons of the course, 1–15, that use this scene. */
+  lessons: number[]
+  /** Ids the page has names for (`PARADIGMS` in app/course.ts): rule, rl, il, vla, wam, agent, rua. */
+  paradigms: string[]
+  body: { id: string; name: string }
+}
+
 export interface SceneMeta {
   id: string
   project_id: string
@@ -138,6 +147,7 @@ export interface SceneMeta {
   evaluable: boolean
   control_hz: number | null
   record: RecordSpec | null
+  classification: SceneClassification | null
 
   // Added by the backend when it flattens the bundles:
   scene_key: string
