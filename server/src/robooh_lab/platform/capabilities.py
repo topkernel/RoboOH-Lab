@@ -91,8 +91,8 @@ class Capabilities(BaseModel):
 
 
 # ---------------------------------------------------------------------------------------------
-# recommendation tables (numbers come from design doc v4.0 §6.4; they are form defaults,
-# not guarantees)
+# recommendation tables (numbers come from the original design, restated in docs/DESIGN.md
+# §5.4; they are form defaults, not guarantees)
 # ---------------------------------------------------------------------------------------------
 def recommend_vla(vram_gb: float | None, peft_available: bool) -> dict[str, Any]:
     if vram_gb is None:

@@ -1,0 +1,739 @@
+# RoboOH-Lab 设计文档
+
+- 日期：2026-12-14
+- 前置文档：[REVIEW.md](REVIEW.md)（设计评审：事实核实与增补）
+- 配套课程：微课《RoboOH 具身智能实战》15 讲，对齐关系见 §10
+- 要点：按**仿真台 / 采集台 / 训练台 / 评测台 / 部署台**组织产品与界面（§4、§10）；新增采集与评测两个模块（§5.11、§5.12）；RL 能力改为在 mjlab 环境里实际探测 GPU 后端（§5.4）；场景包清单以 mjswan 代码中的 `manifest.json` 为准（§5.9）
+
+---
+
+## 0. 阅读指引
+
+本文是实现依据。原始设计中经核实成立的内容全部保留；不成立或欠定义的内容在此给出可执行的替代方案。每条接口约定都标注状态：
+
+| 标记 | 含义 |
+| --- | --- |
+| 已核实 | 对照过上游源码 / CLI 帮助 / 类型声明，且本机可执行验证 |
+| 待集成验证 | 对照过上游源码，但本机不具备运行条件（无 NVIDIA GPU、rosbridge 未安装等） |
+| 实验性 | 技术路线可行但未验证，默认关闭 |
+
+§9 逐条给出本次交付的实现状态。
+
+## 1. 目标与非目标
+
+**目标**：一个面向初学者的具身智能实验台。机器人仿真在浏览器内运行；数据采集、模型训练与评测围绕同一条工作流展开；VLA 微调与 RL 运控训练在 Ubuntu 本地 GPU 上执行；Windows 仅承担仿真、采集（仿真内）、评测与可视化查看。
+
+**非目标**（写明以免被当作承诺）：
+
+- 不在浏览器里训练模型。
+- 不实现 SmolVLA 的 ONNX 导出与浏览器内 VLA 闭环（§5.9.3，实验项）。
+- 不提供多用户、鉴权、远程训练。远程训练接口只返回明确的不可用错误。
+- 不重新定义 RUA 工具接口；工具语义以 uni-robot-agent 的公开 schema 为准。
+- 不对 WAM 的许可状态下结论。
+- 首版不提供可编辑的节点图（BotLab 形态）；先做只读链路图。
+
+## 2. 架构总览与关键决策
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ 浏览器                                                                        │
+│  主应用（React 19 + Zustand + Vite）                                           │
+│  总览 · ①仿真台 · ②采集台 · ③训练台 · ④评测台 · 扩展 · 环境                      │
+│  ┌──────────────────────────────┐    ┌───────────────────────────────────┐   │
+│  │ 仿真视口（iframe）             │◄──►│ Sim Host（独立入口页）              │   │
+│  │ postMessage RPC               │    │  mjswan createEngine（npm 引擎）    │   │
+│  └──────────────────────────────┘    │  + RoboOH 插件（状态旁路等）        │   │
+│                                      │  自由操纵 / 策略展示 / 录制 / 评测    │   │
+│                                      └───────────────────────────────────┘   │
+└──────────────┬───────────────────────┬───────────────────────┬───────────────┘
+               │ HTTP                  │ SSE（只读事件流）       │ WebSocket
+               │                       │ /api/.../stream       │ /ws/sim（工具调用、
+               │                       │                       │ 遥测、录制、评测）
+┌──────────────▼───────────────────────▼───────────────────────▼───────────────┐
+│ 本地后端 robooh_lab（FastAPI；不 import torch / mujoco / lerobot / mjlab）      │
+│  api/ · platform/ 能力声明 · toolchains 环境注册表 · jobs 作业系统                │
+│  metrics 日志归一化 · checkpoints · sim 场景包 · datasets 采集 · eval 评测        │
+│  rua 编排 · ros 桥接 · wma                                                       │
+└──────────────┬───────────────────────────────────────────────────────────────┘
+               │ 子进程（按环境注册表启动）
+│  ┌─────────────────────┬───────────────────────┬─────────────────┬───────────┐
+│  │ conda: lerobot      │ uv 工程: mjlab          │ conda: ros-humble│ 环境: mjswan│
+│  │ lerobot-train       │ uv run train / play /   │ ros2 launch       │ Builder    │
+│  │ lerobot-eval        │ list-envs               │ rosbridge_websocket│           │
+│  └─────────────────────┴───────────────────────┴─────────────────┴───────────┘
+│  静态托管：web/dist（SPA 与 Sim Host）· /sim/<build_id>/（场景包，两端一致）
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+| # | 决策 | 理由 | 依据 |
+| --- | --- | --- | --- |
+| D1 | 后端轻依赖，工具链经**环境注册表**以子进程调用 | mjswan 钉 `mujoco==3.11.0`，本机 lerobot 环境是 3.8.1；mjlab 要求 Python < 3.14 | 评审 R10 |
+| D2 | 能力按 **OS 硬门槛 ∧ 工具链就绪 ∧ GPU 后端实测** 逐项判定，VLA 与 RL 分开 | 本机 AMD：VLA 经 ROCm 可训；RL 取决于 mjlab 环境里的 warp 是否能用 GPU | 评审 R7、R15、§2 |
+| D3 | 浏览器闭环回放的承诺对象是 **状态向量策略**（RL、控制器）；VLA 回放分两级 | mjswan 策略接口无图像/语言输入；LeRobot 无 ONNX 导出 | 评审 R1 |
+| D4 | mjswan 以 **Sim Host iframe + npm 引擎**为主，静态站 iframe 为备 | 引擎无 React；npm 包依赖 React 18，会与主应用冲突 | 评审 R11 |
+| D5 | 需要读写仿真状态的集成走 **EnginePlugins** | 公开引擎 API 不含 qpos/IMU，也不支持外部写状态 | 评审 R2 |
+| D6 | RUA 工具 schema **照搬** uni-robot-agent Clean Mode | “对齐工具语义”是原始设计的既定要求 | 评审 R4 |
+| D7 | LeRobot 指标走 **stdout 解析**；mjlab 走 **TensorBoard 事件文件** | LeRobot 0.4.4 不写 TensorBoard | 评审 R5 |
+| D8 | 做不到的能力**就地说明原因**，不提供假按钮 | 平台价值是“可被观察”，假按钮比没有更有害 | 评审 R1、R2 |
+| D9 | 每个流式通道都有**环形缓冲 + 游标重放** | 长训练断线后曲线不能丢点 | 评审 R18 |
+| D10 | 任务 ID、场景能力等**运行时发现**，不硬编码 | Go2 的任务 ID 未获证实 | 评审 R20 |
+| D11 | 顶层导航即**工作流**（各工作台），技术模块降为“扩展” | 初学者按流程思考，不按技术思考 | 评审 §6 |
+| D12 | 每个场景包附带**来源、许可与策略合约**，并在界面显示 | ONNX 本身不足以说明观测顺序、控制周期等 | BotLab / dive-into-embodied-ai |
+
+## 3. 仓库结构与运行拓扑
+
+```text
+RoboOH-Lab/
+├── docs/                      DESIGN.md · REVIEW.md
+├── server/                    后端（Python ≥ 3.11，包名 robooh_lab）
+│   ├── pyproject.toml
+│   ├── tests/
+│   └── src/robooh_lab/
+│       ├── main.py            create_app()、生命周期、静态挂载
+│       ├── settings.py        配置 · store.py 原子 JSON · events.py 事件流
+│       ├── toolchains.py      环境注册表：conda / uv / system / disabled
+│       ├── platform/          探针（GPU、torch、warp）与能力声明
+│       ├── jobs/              作业模型、管理器、执行器（vla / rl / sim_build / dataset_export）
+│       ├── metrics/           stdout 解析器、TFRecord 最小读取器
+│       ├── checkpoints.py     检查点扫描
+│       ├── sim/               场景包清单、内置场景生成、mjswan Builder 构建
+│       ├── datasets/          数据集发现、录制接入、LeRobot 导出
+│       ├── eval/              评测记录与汇总
+│       ├── rua/               工具注册表、规划器、适配器、会话
+│       ├── ros/               rosbridge 进程管理
+│       ├── wma.py · remote.py · ws.py
+│       └── api/               HTTP 路由
+├── web/                       前端（React 19 + Vite + TypeScript，pnpm）
+│   ├── src/app/               主应用（页面、组件、store、API 客户端）
+│   └── src/sim-host/          Sim Host 入口（mjswan 引擎 + 插件 + RPC）
+├── assets/                    随仓库分发的静态资产（均为本项目自制，MIT）
+│   ├── scenes/                MJCF 场景（倒立摆等）
+│   ├── sim/                   预置 ONNX 策略、场景生成配置
+│   └── rua_presets/           RUA 预置规划
+├── scripts/                   开发与冒烟脚本
+└── data/                      运行期数据（不纳入版本库）
+    ├── jobs/<job_id>/         job.json · stdout.log · metrics.jsonl · output/ · logs/
+    ├── sim/builds/<build_id>/
+    ├── datasets/<dataset_id>/
+    ├── eval/<evaluation_id>.json
+    ├── rua/sessions/<session_id>/
+    └── cache/
+```
+
+**运行拓扑**：开发时 Vite（5173）把 `/api`、`/ws`、`/sim` 代理到后端（8000）；生产时后端直接托管 `web/dist`，单端口。两端使用同一套后端代码，差异只来自能力声明。
+
+## 4. 产品与界面设计
+
+### 4.1 用户与心智模型
+
+目标用户是没有具身智能背景、但会用浏览器的人；进阶用户在同一界面里展开“高级”选项。
+
+整个产品只讲一个故事——**教机器人做事的四步**：
+
+| 步骤 | 台 | 一句话 | 产出 |
+| --- | --- | --- | --- |
+| ① | **仿真台** | 先有一个能动起来的机器人 | 一个熟悉的场景 |
+| ② | **采集台** | 做示范，攒数据 | 一份数据集 |
+| ③ | **训练台** | 让模型从数据（或奖励）里学 | 一个模型（检查点） |
+| ④ | **评测台** | 看它学得怎么样 | 一份评测结果 |
+
+四步首尾相接：评测结果回到仿真台里亲手试。强化学习不需要第二步，界面会直接说明“这一步可以跳过”。
+
+### 4.2 信息架构
+
+```text
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ ◈ RoboOH-Lab    ①仿真台 ─▶ ②采集台 ─▶ ③训练台 ─▶ ④评测台     [当前场景 ▾] [引导 ◯] 环境 ● 扩展 │
+├───────────────────────────────────────────────────────────────────────────────┤
+│                              页面内容                                           │
+│ 状态栏：后端 已连接 · v0.1.0 · 1 个训练进行中                                    │
+└───────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **导航即流程**。顶部导航就是四步流程条，每项带编号、箭头与状态点，当前所在步骤高亮。点 logo 回到总览。
+- **状态点**（由接口数据在客户端计算）：灰 = 还没有内容；绿 = 有内容可用；琥珀 = 有进行中或失败的作业；红斜杠 = 本机不可用，悬停显示原因。
+- **总览**（首页）：大号的四步流程卡 + “新手四步”清单 + 最近活动 + 环境摘要。
+- **当前场景**选择器贯穿各台：在仿真台选一次，采集台默认用它录制，评测台默认列它的结果。
+- **扩展**：RUA（跳转到仿真台的“对话指挥”）、ROS 2 桥接、WAM、远程训练。这些是进阶能力，不占主导航。
+- **环境**：环境自检报告（能力声明的人话版），顶栏的状态灯点击进入。
+- 窄屏（< 900px）：导航收为底部标签栏；三栏布局改为纵向堆叠，视口置顶。
+
+### 4.3 设计原则
+
+| # | 原则 | 落实方式 |
+| --- | --- | --- |
+| P1 | 一眼看懂 | 每个页面第一屏回答三个问题：这里是做什么的、我现在能做什么、为什么有些做不了 |
+| P2 | 顺着流程走 | 每一步结束都有“下一步 →”按钮，带着上下文跳到下一台 |
+| P3 | 默认即合理 | 简单模式只露 3–5 个字段，其余用能力声明算出的默认值；高级选项折叠 |
+| P4 | 不藏状态 | 任何不可用都在原地用大白话写清原因与修法；不存在点了没反应的按钮 |
+| P5 | 术语可查 | 专业词首次出现带解释（悬浮卡片 + 术语表） |
+| P6 | 诚实标注 | 仿真执行 / 预置回放、网页验证 / 真机验证、合成数据 / 真实数据、已核实 / 待验证 |
+| P7 | 照着做就行 | 内置示例让用户零配置就能走完四步，不必先装任何训练环境 |
+
+### 4.4 全局框架与通用组件
+
+**框架**：顶栏（52px）→ 内容区 → 状态栏（28px）。
+
+**通用组件**：
+
+| 组件 | 用途 |
+| --- | --- |
+| `FlowNav` | 四步流程导航（含状态点） |
+| `ScenePicker` | 当前场景选择器 |
+| `GuideBanner` | 页首说明条（引导模式）：标题、一句话、三件事 |
+| `Term` | 术语（虚线下划线 + 悬浮解释） |
+| `Callout` | 提示条：info / warning / error，必带“原因”与可选“怎么修” |
+| `EmptyState` | 图标 + 一句话 + 一个主按钮 |
+| `StatusPill` | 状态标签：排队 / 准备中 / 预热 / 训练中 / 已完成 / 失败 / 已取消 / 已中断 |
+| `RequirementList` | 前置条件清单，逐项 ✓ / ✗ + 原因 + 修法（训练台卡片、评测方式） |
+| `FlowStrip` | 只读链路图：场景 → 观测 → 策略 → 控制 → 物理步进 ↺ |
+| `ContractCard` | 策略合约：观测维度、动作维度、控制频率、关节顺序、来源与许可 |
+| `Timeline` | RUA 决策时间线 |
+| `Sparkline` / `LineChart` | 迷你曲线 / 可交互曲线（自写 SVG） |
+| `DPad` | 触屏方向钮 |
+| `JsonFold` | 折叠的参数 / 命令预览 |
+| `Toast` | 操作反馈 |
+
+### 4.5 页面设计
+
+#### 总览
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  让机器人在浏览器里动起来，在电脑上学会新本事。                 [开始新手引导]  │
+│                                                                              │
+│  ┌─① 仿真台──────────┐  ┌─② 采集台──────────┐  ┌─③ 训练台─────────┐  ┌─④ 评测台────────┐
+│  │ 先有一个能动起来的机器人│  │ 做示范，攒数据       │  │ 让模型从数据里学    │  │ 看它学得怎么样     │
+│  │ ✓ 2 个场景          │▶│ ○ 还没有数据集       │▶│ ○ 还没有模型        │▶│ ○ 还没有结果       │
+│  │ [去仿真台 →]        │  │ [去采集台 →]        │  │ [去训练台 →]       │  │ [去评测台 →]      │
+│  └────────────────────┘  └────────────────────┘  └───────────────────┘  └─────────────────┘
+│
+│  新手四步                                     最近活动                 环境摘要
+│  ☑ 在仿真台让机器人动起来                      · job_a  训练中 step 4.2k   Ubuntu · AMD 20GB
+│  ☐ 准备一份数据                              · eval_1 已完成 10/10     VLA ✓  RL ✗ (需 NVIDIA)
+│  ☐ 完成一次训练                                                        ROS ✗ (未装 rosbridge)
+│  ☐ 查看一次评测                                                        [查看环境 →]
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+“新手四步”的勾选状态由平台数据推导（有场景被打开过 / 数据集数 > 0 / 有已完成的训练 / 有已完成的评测），存于浏览器本地。
+
+#### ① 仿真台
+
+```text
+┌──────────────┬──────────────────────────────────────────────┬────────────────┐
+│ 场景库        │  视口                       WebGPU · 60fps · 实时 │ 控制面板        │
+│ [搜索…]      │  ┌──────────────────────────────────────────┐ │ ◉ 自由操纵       │
+│ ▣ 倒立摆      │  │              [机器人画面]                 │ │ ○ 策略展示       │
+│   入门 · 内置  │  │                                          │ │ ○ 对话指挥 (RUA) │
+│   MIT         │  │                                          │ │────────────────│
+│ ▢ Go2 速度跟踪 │  │                                          │ │ 点击画面后：     │
+│   RL · 1 个策略 │  └──────────────────────────────────────────┘ │  ← → 推小车      │
+│               │   ▷ 运行  ⏸ 暂停  ↺ 重置  ⤼ 推一下   策略 [平衡 ▾] │  [触屏方向钮]     │
+│ [+ 添加场景]  │                                              │ [松手即停]       │
+│               │  链路： 场景 ─▶ 观测 4 维 ─▶ 策略 平衡 ─▶ 控制 ─▶ 物理 50Hz ↺ │
+└──────────────┴──────────────────────────────────────────────┴────────────────┘
+│ ▸ 外部接入：ROS 2 桥接（未启动）· 让你自己的 ROS 2 节点控制这台机器人                        │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **场景库**：每张卡片显示名称、类别标签（入门 / RL 运控 / 操作臂 / 纯物理）、来源与许可（D12）。“添加场景”提供三种来源：导入 MJCF、从检查点构建、放入第三方 mjswan 产物。
+- **视口**：右上角显示当前推理后端（WebGPU / WASM）、帧率、实时倍率。首次进入有气泡提示“点击画面，然后用方向键”，收到第一次按键后消失。
+- **三种控制方式**：
+  - **自由操纵**：键盘与触屏方向钮写入场景声明的命令项。**松手即停**（发默认指令，物理继续）；**暂停**才冻结物理——两者在界面上分开并解释。仅当画面获得焦点时接收按键，失焦时清零指令。
+  - **策略展示**：从场景包里选一个策略；显示策略合约卡；可开启“自动演示指令”。**“关闭策略”** 加载无策略的纯物理场景，让初学者直观看到有无策略的差别。
+  - **对话指挥（RUA）**：自然语言指令输入 + 示例指令 + 规划器选择；下方是决策时间线。
+- **推一下**：施加一次扰动，检验闭环是否真的在工作。场景声明其扰动方式（命令项或事件项），未声明则不显示该按钮。
+- **链路图**（只读，借鉴 BotLab）：五个节点实时显示观测维度、策略名、后端、控制频率；未加载策略时策略节点显示“未加载（机器人只受物理约束）”。
+- **外部接入**（默认折叠）：ROS 2 桥接启停、`ws_url`、话题映射与支持程度。
+
+RUA 时间线中每一轮：
+
+```text
+┌ 第 2 轮 ──────────────────────────────────────────────────────┐
+│ 🧠 决策   「小车偏右，先向左推一段，让它回到中间。」  本地 LLM · qwen3.8 · 1.8s │
+│ 🔧 调用   hold  { "steps": 10 }                                 │
+│ ✅ 反馈   仿真执行 · steps_executed 10 · call_ok true              │
+└──────────────────────────────────────────────────────────────┘
+```
+
+每张卡片标注反馈来源（仿真执行 / 预置反馈）。`finish` 只记录 Agent 的申报，界面写“Agent 申报：成功”，不写“任务成功”。
+
+#### ② 采集台
+
+```text
+┌──────────────┬────────────────────────────────────┬───────────────────────┐
+│ 我的数据集    │ 数据集详情                          │ 采集新数据              │
+│ ▢ pusht      │ 名称 · 来源：下载                    │ ① 场景 [倒立摆 ▾]       │
+│   下载 · 2.6k 帧│ 统计：20 条 · 1,200 帧 · 50 fps       │ ② 方式                 │
+│ ▢ 平衡示范 #1 │      机器人 — · 相机 视口             │   ○ 我来操纵（键盘）     │
+│   仿真 · 20 条 │ 特征：state[4] · action[1] · 视口图像  │   ○ 一键示例数据（合成）  │
+│   待转换      │ 质量：每条 2.0 s · 无空条              │ ③ 每条数据的说明 [把小车推回中间] │
+│ [+ 导入]     │ 预览：[缩略图缩略图缩略图 …]            │ ④ 条数 [20]  [开始采集]  │
+│              │ 格式：RoboOH 原始   [转换为 LeRobot 格式] │                       │
+│              │                                    │ ▸ 真机采集（需要硬件）    │
+└──────────────┴────────────────────────────────────┴───────────────────────┘
+```
+
+- 录制时中间区域切换为实时视口：`第 3/20 条 · 录制中 00:04 · [结束本条] [丢弃] [停止]`，下方是已录条目的缩略图行。
+- **一键示例数据**：用场景自带的演示脚本批量生成，带小幅随机扰动；界面标注“合成”。
+- **真机采集**（折叠）：经 LeRobot 的采集工具，需要硬件；只显示可用性与将执行的命令。
+- **转换为 LeRobot 格式**：创建一个作业，在 lerobot 环境里转换；完成后出现“去训练台 →”。
+- 强化学习路径在这里被明确提示“可以跳过”。
+
+#### ③ 训练台
+
+```text
+┌─ 开始一次训练 ──────────────────────────────────────────────────────────────┐
+│ ┌ 模仿学习（VLA）───────────────┐   ┌ 强化学习（RL）────────────────────────┐ │
+│ │ 从示范数据里学。需要一份数据集。 │   │ 从奖励里自己试出来。不需要数据集。       │ │
+│ │ ✓ 数据集    3 份可用           │   │ ✗ 训练后端  本机是 AMD 显卡；mjlab 官方  │ │
+│ │ ✓ GPU       20 GB · 推荐 batch 8 │   │   发行版只支持 NVIDIA（详见环境页）     │ │
+│ │ ✓ LeRobot   0.4.4 已就绪        │   │ ✗ mjlab     未配置                     │ │
+│ │ [选择 →]                       │   │                                       │ │
+│ └────────────────────────────────┘   └───────────────────────────────────────┘ │
+│  数据集 [平衡示范 #1 ▾]   训练量 [●────] 2,000 步 ≈ 几分钟     ▸ 高级   ▸ 查看命令 │
+│                                                             [开始训练]     │
+├─ 训练记录 ── [全部] [进行中] [已完成] [失败] ──────────────────────────────────┤
+│ job_01  模仿学习 · SmolVLA   ● 训练中   步 4,200 / 20,000   已用 12 分   [查看]   │
+│         loss ▁▂▂▃▃▂▁                                                          │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- 两张范式卡的 `RequirementList` 由能力声明实时填充；不满足时卡片仍可见（让初学者知道有这条路），但按钮禁用并写明原因。
+- **简单模式**只露 3 项：数据/任务、训练量、开始。训练量用步数滑块，旁注预估耗时（由本机历史吞吐估算，没有历史时写“未知”）。
+- **高级**展开全部字段与 `extra_args`；**查看命令**显示将要执行的完整命令行（`JsonFold`）。
+- 作业详情（抽屉）：阶段用人话解释（准备数据 → 预热 → 训练 → 收尾）；曲线带一句话说明（“loss 下降 = 模型越来越像示范”）；日志默认折叠；底部是检查点列表，每项带“去评测 →”与“在仿真台回放”（后者仅对支持的检查点可用，VLA 检查点显示不可用原因）。
+
+#### ④ 评测台
+
+```text
+┌─ 评测一个模型 ───────────────────────────────────────────────────────────────┐
+│ 模型 [倒立摆 · 平衡控制器（内置） ▾]   合约：观测 4 维 · 动作 1 维 · 50 Hz        │
+│ 方式                                                                             │
+│ ◉ 在浏览器里跑   推荐 · 零安装。跑 N 回合，统计存活时长与终止原因。   回合 [10]  │
+│ ○ 服务器评测     lerobot-eval / mjlab play。可用性与原因见右侧。                  │
+│ ○ 看录像         回放训练或评测产生的视频。                                      │
+│ [开始评测]   □ 同时跑一组“关闭策略”作对照                                         │
+├─ 结果 ───────────────────────────────────────────────────────────────────────┤
+│            存活 10 s 的回合    平均存活      提前终止原因                           │
+│ 开策略        10 / 10        10.0 s       —                                    │
+│ 关策略（对照）  0 / 10         0.6 s       杆子倾倒 ×10                           │
+│ 网页评测只说明策略在这个仿真里的表现，不代表真机或训练环境的结论。  [去仿真台试试 →] │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **在浏览器里跑**：Sim Host 重置场景并运行策略直到终止或步数上限，重复 N 回合，回报每回合的步数、时长、终止原因。
+- **关闭策略对照**：同一批回合在无策略的纯物理场景下再跑一遍，让数字有参照。
+- **服务器评测**：VLA 用 `lerobot-eval`，RL 用 mjlab `play`；按能力启用，标注待集成验证。
+- **看录像**：列出作业媒体目录里的视频。
+
+#### 扩展 / 环境
+
+- **扩展**：四张卡片——对话指挥（RUA，跳转仿真台）、ROS 2 桥接（状态与启停）、世界动作模型 WAM（许可提示门）、远程训练（预留，不可用）。
+- **环境**：操作系统、GPU 与显存、每条工具链，逐项 ✓ / ✗、原因、可复制的修复命令；数据目录与版本；重新检测按钮。
+
+### 4.6 新手帮助系统
+
+- **引导模式**开关（顶栏）。首次访问默认开启并弹出三步欢迎说明；状态存于浏览器本地。开启时显示 `GuideBanner`、字段解释与“下一步”按钮；关闭后界面紧凑。
+- **术语表**（`Term` 组件与抽屉）：仿真、场景、策略、观测、动作、ONNX、检查点、loss、回合（episode）、数据集、微调、模仿学习、强化学习、VLA、显存、推理后端。
+- **内置示例**：仓库自带至少一个零配置场景（倒立摆 + 平衡控制器），让用户不装任何训练环境就能走完仿真 → 采集 → 评测三步。
+
+### 4.7 视觉与交互规范
+
+| 项 | 规范 |
+| --- | --- |
+| 基调 | 明亮、克制、高可读；视口为深色，成为视觉焦点 |
+| 色彩 | 主色 `#3B6EF6`；各台各有一个识别色：仿真台青 `#0E9F8A`、采集台靛 `#6366F1`、训练台琥珀 `#D98A0B`、评测台绿 `#2F9E5B`、部署台玫红 `#DB2777`；语义色：成功 `#2F9E5B`、警告 `#D98A0B`、危险 `#DC2626` |
+| 主题 | 浅色 / 深色两套 CSS 变量；跟随系统，可手动切换 |
+| 字体 | 系统界面字体栈（含 PingFang SC / Microsoft YaHei / Noto Sans CJK SC）；正文 14–15px；数字用等宽数字（tabular-nums）；日志与命令用等宽字体 |
+| 间距与形状 | 4px 栅格；卡片圆角 10px；以 1px 细边框区分层次，不堆阴影 |
+| 动效 | 150–200ms 过渡；遵循 `prefers-reduced-motion` |
+| 可达性 | 键盘可达；焦点可见；颜色不作为唯一的信息载体（状态点同时有文字）；对比度 ≥ 4.5:1 |
+| 响应式 | ≥ 1280px 三栏；900–1280px 两栏；< 900px 单列 + 底部标签栏 |
+
+### 4.8 状态与文案规范
+
+- 所有不可用状态必须是 **原因 + 修法** 两段式，文字来自接口的 `reason` 与 `fix`，界面不改写事实。
+- 状态词统一：排队中 / 准备中 / 预热中 / 训练中 / 导出中 / 已完成 / 失败 / 已取消 / 已中断。
+- 明确区分并固定措辞：“仿真执行”“预置反馈（无仿真执行）”“合成数据”“网页评测”“待集成验证”。
+- 空状态一律给出一个可执行的主按钮，不写“暂无数据”。
+
+### 4.9 对参考方案的取舍
+
+| 来源 | 借鉴 | 不借鉴及原因 |
+| --- | --- | --- |
+| dive-into-embodied-ai | 先给地图再动手（总览与流程导航）；零配置内置示例；自由操纵 / 策略展示双模式；松手即停与暂停分离；外力推撞；模型来源与许可随包发布；“网页验证不代表真机验证”的声明；浏览器验收清单（§8） | 教程式长文导航——本产品是工具，说明放在引导模式里 |
+| BotLab | 链路可视化（只读链路图）；推理后端可见；一键模板；跟随相机与图层切换 | 可编辑节点图作为默认界面——对初学者门槛过高，列为后续 |
+
+## 5. 后端设计
+
+### 5.1 进程模型与依赖边界
+
+- 单进程 uvicorn + asyncio。重活全部在子进程；日志读取用异步读取器。
+- 硬依赖仅：`fastapi`、`uvicorn`、`pydantic`、`pydantic-settings`、`httpx`、`tomli-w`。`pynvml` 为可选依赖（缺失时回退 `nvidia-smi`）。
+- 后端进程**永不** import `torch` / `mujoco` / `lerobot` / `mjlab` / `mjswan`。需要它们的逻辑一律生成脚本或命令，交由环境注册表启动。
+- 不引入数据库与消息队列：记录以 JSON 落盘，重启后可列出。
+
+### 5.2 配置
+
+来源优先级（高 → 低）：环境变量 `ROBOOH_LAB__<段>__<键>` → TOML 文件（`ROBOOH_LAB_CONFIG`，否则 `<仓库>/robooh.toml`）→ 默认值。
+
+| 配置段 | 关键字段 | 默认 |
+| --- | --- | --- |
+| `server` | `host`、`port`、`data_dir`、`web_dist`、`assets_dir` | `127.0.0.1`、`8000`、`<仓库>/data`、`<仓库>/web/dist`、`<仓库>/assets` |
+| `toolchains.<name>` | `kind`（conda / uv / system / disabled）、`name`、`project`、`conda_root`、`env` | 未配置即 `disabled` |
+| `ros_bridge` | `port`、`address`、`host`、`topic_map`、`localhost_only` | `9090`、`""`、`localhost`、`/cmd_vel` 三轴映射、`true` |
+| `rua` | `max_turns`、`tool_timeout_s`、`allow_remote_llm`、`default_llm_endpoint` | `12`、`60`、`false`、`http://127.0.0.1:11434/v1` |
+| `training` | `max_concurrent_gpu_jobs`、`hf_endpoint`、`hf_hub_offline`、`stall_warn_s` | `1`、空、`false`、`600` |
+| `wma` | `endpoint_url`、`ack_required` | 空、`true` |
+
+### 5.3 环境注册表
+
+每个工具链是一个 `Toolchain`：`probe()`（可用性与版本）、`command(argv)`（加启动前缀）、`env()`（启动所需环境变量）。
+
+| kind | 启动方式 | 环境来源 |
+| --- | --- | --- |
+| `conda` | `<env_root>/bin/<exe>` 直连 | 先执行一次 `conda activate` 捕获环境变量并缓存（RoboStack 的 ROS 环境依赖 `activate.d` 注入的变量） |
+| `uv` | `uv run --project <project> <argv>` | 继承，另加 `UV_*` 覆盖 |
+| `system` | 直接 `PATH` 查找 | 继承 |
+| `disabled` | 不可用，`reason` 说明是被配置关闭 | — |
+
+| 工具链 | 探测内容 | 未通过时的提示 |
+| --- | --- | --- |
+| lerobot | `lerobot-train` 可执行；`lerobot` 版本；`peft` 是否可选；`torch` 的加速后端与设备名 | 安装命令；LoRA 额外依赖说明 |
+| mjlab | `uv` 可用；工程含 `mjlab`；`list-envs` 可列出任务；**`warp` 的首选设备** | 克隆 mjlab 并 `uv sync`；AMD 指明需 ROCm 实验分支 |
+| mjswan | `import mjswan, mujoco` 的版本；`node --version` | 建独立环境安装 `mjswan` |
+| ros | `ros2` 可执行；`ros2 pkg prefix rosbridge_server` 成功 | `conda install -c robostack-staging ros-humble-rosbridge-suite` |
+
+探测结果带 TTL 缓存（默认 30 秒），torch / warp 探测为 300 秒；`POST /api/capabilities/refresh` 强制刷新。
+
+### 5.4 能力声明
+
+`GET /api/capabilities`：
+
+```jsonc
+{
+  "version": "0.1.0",
+  "os": "linux",
+  "training_enabled": true,
+  "training_reason": "模仿学习：可用；强化学习：mjlab 未配置",
+  "vla_supported": true,  "vla_reason": "…",
+  "rl_supported": false,  "rl_reason": "…",
+  "collect_sim_supported": true,      // 仿真内采集：有可录制的场景即可
+  "collect_real_supported": false,    // 真机采集：lerobot 就绪
+  "eval_browser_supported": true,     // 浏览器评测
+  "eval_server_supported": false,     // 服务器评测
+  "dataset_export_supported": true,   // 转 LeRobot 格式
+  "ros_bridge_supported": false, "ros_bridge_reason": "…",
+  "sim_build_supported": false, "sim_build_reason": "…",
+  "sim_playback_supported": true,
+  "vla_browser_replay_supported": false,
+  "rua_supported": true,
+  "rua_llm": { "source": "ollama", "available": true, "models": ["qwen3.8:27b"], "reason": "…" },
+  "remote_training_supported": false,
+  "gpus": [{ "vendor": "amd", "name": "AMD Radeon RX 7900 XT", "vram_gb": 20.0 }],
+  "training_tiers": { "vla": { "strategy": "frozen", "batch_size": 8 }, "rl": null },
+  "toolchains": { "lerobot": { "available": true, "version": "0.4.4", "reason": "…", "fix": null } }
+}
+```
+
+| 能力 | 条件 |
+| --- | --- |
+| `training_enabled` | `vla_supported || rl_supported` |
+| `vla_supported` | Linux ∧ lerobot 就绪 ∧ torch 加速后端 ∈ {cuda, rocm} |
+| `rl_supported` | Linux ∧ mjlab 就绪 ∧ mjlab 环境里 `warp` 首选设备不是 CPU |
+| `collect_sim_supported` | 存在标记为可录制的场景 |
+| `collect_real_supported` | lerobot 就绪 |
+| `eval_browser_supported` | 存在带策略且可评测的场景 |
+| `eval_server_supported` | `vla_supported ∨ rl_supported` |
+| `dataset_export_supported` | lerobot 就绪 |
+| `ros_bridge_supported` | Linux ∧ ros 就绪（含 rosbridge_server） |
+| `sim_build_supported` | Linux ∧ mjswan 就绪 |
+
+GPU 探测：NVIDIA → `pynvml` 或 `nvidia-smi`；AMD → sysfs `mem_info_vram_total`；名称优先采用训练环境内 torch 报告的设备名。
+
+显存档位推荐（数字来自原始设计文档，未另行核实，仅作表单默认值）：≥ 24GB：冻结骨干、batch 16–32；16–24GB：batch 8–16；8–16GB：LoRA 或极小 batch（需 `peft`）；< 8GB：提示显存不足。
+
+### 5.5 作业系统
+
+**作业种类**：`vla_train`、`rl_train`、`sim_build`、`dataset_export`、`vla_eval`、`rl_eval`、`dry_run`（假执行器，测试与演示用）。
+
+```text
+queued ──▶ running ──▶ completed
+  │           │  ▲
+  │           │  └─(启动失败)── failed
+  ├──▶ cancelled（排队中取消）        running 的阶段 phase:
+  └──▶ interrupted（后端重启时仍在排队/运行）  provisioning → [warmup] → training → exporting → finalizing
+running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel)─▶ cancelled
+```
+
+**作业模型**：`id`（`job_<ulid>`，同时是输出目录名）、`kind`、`paradigm`（vla / rl / sim / dataset / dry）、`status`、`phase`、`config`、`argv` / `cwd` / `env_overrides`、`exit_code` / `error`、`metrics`（`{count, latest, last_step}`）、`artifacts`（`output_dir`、`checkpoints`、`run_dir`、`videos`、`build_id`）、时间戳。
+
+**执行器协议**：`validate(config)` → `plan(job, config)` 产出有序的阶段（每阶段含 `argv`、`cwd`、`env`、`phase`）→ `parse_line(stream, line, state)` 产生事件 → `finalize(state)` 产出 `artifacts`。子进程以独立进程组启动；取消时 `SIGTERM` 整组，宽限后 `SIGKILL`（Windows 用 `taskkill /T`）。GPU 作业并发默认 1。启动时把非终态作业改为 `interrupted`。
+
+**VLA 训练配置**（开关已对照 lerobot 0.4.4 的 `--help`）：
+
+| 字段 | 默认 | 对应开关 |
+| --- | --- | --- |
+| `policy_path` | `lerobot/smolvla_base` | `--policy.path` |
+| `dataset.repo_id` / `dataset.root` | 必填 / 空 | `--dataset.repo_id` / `--dataset.root` |
+| `steps` / `batch_size` | 20000 / 8 | `--steps` / `--batch_size` |
+| `save_freq` / `log_freq` | 5000 / 100 | `--save_freq` / `--log_freq` |
+| `num_workers` / `seed` | 4 / 1000 | `--num_workers` / `--seed` |
+| `device` | `cuda` | `--policy.device` |
+| `freeze_vision_encoder` / `train_expert_only` | true / true | 同名开关 |
+| `wandb` | `disabled` | `--wandb.enable=false` 或 `--wandb.mode` |
+| `lora` / `lora_rank` | false / 16 | `--peft.method_type=LORA --peft.r` |
+| `extra_args` | `[]` | 原样追加；只接受 `--` 开头的 token，不得覆盖固定注入项 |
+
+固定注入：`--output_dir=<data>/jobs/<id>/output`（全新目录，规避 `FileExistsError`）、`--job_name=<id>`。环境变量：`HF_ENDPOINT`、`HF_HUB_OFFLINE`、`HF_HUB_DOWNLOAD_TIMEOUT`、`TOKENIZERS_PARALLELISM=false`。
+
+**RL 训练配置**（开关已对照 mjlab 源码）：
+
+| 字段 | 默认 | 对应开关 |
+| --- | --- | --- |
+| `task` | 必填；提交时与 `list-envs` 结果比对 | 位置参数 |
+| `num_envs` | 4096 | `--env.scene.num-envs` |
+| `max_iterations` / `save_interval` | 300 / 50 | `--agent.max-iterations` / `--agent.save-interval` |
+| `logger` | `tensorboard` | `--agent.logger`；`wandb_offline` 时另设 `WANDB_MODE=offline` |
+| `video` / `video_interval` / `video_length` | true / 2000 / 200 | `--video` 等 |
+| `gpu_ids` | `[0]` | `--gpu-ids` |
+| `warmup` | true | 见下 |
+
+固定注入：`--log-root=<data>/jobs/<id>/logs`、`--agent.experiment-name=<id>`、`--agent.run-name=<id>`；工作目录为 mjlab 工程根。stdout 中 `[INFO] Logging experiment in directory: <path>` 解析为 `run_dir`。
+
+**预热作业**：正式作业前先跑 `<task> --agent.max-iterations 1 --env.scene.num-envs 1`，阶段显示为 `warmup`；失败即判定作业失败。它真实触发首次运行所需的编译并提前暴露版本不匹配，但平台不宣称具体在编译什么。
+
+### 5.6 日志归一化
+
+统一记录 `{job_id, step, name, value, timestamp, source}`，写入 `metrics.jsonl` 并以 `metric` 事件推送。
+
+**LeRobot（stdout）**。行格式（已对照源码）：`step:<格式化> smpl:<格式化> ep:<格式化> epch:<x.xx> loss:<avg> grdn:<avg> lr:<sci> updt_s:<avg> data_s:<avg>`。`step` 经 `format_big_number`（0 位小数 + K/M 后缀）是有损的，因此**精确步数 = 首行锚点 + 指标行序号 × log_freq**。指标名映射 `grdn→grad_norm`、`updt_s→update_s`、`data_s→dataloading_s`。另识别 `Checkpoint policy after step N`、`Eval policy at step N`、`Traceback`、`End of training`。
+
+**mjlab（TensorBoard）**。rsl-rl 的 TensorboardLogger 在 `run_dir` 写 `events.out.tfevents.*`。平台内置 TFRecord + protobuf 线格式的最小读取器（不依赖 tensorboard 包），按文件偏移增量读取。
+
+### 5.7 事件流与 SSE
+
+每个流（作业、RUA 会话、ROS 桥接、评测）有一个 `EventLog`：环形缓冲（默认 5000 条）+ 单调 `seq`。SSE 帧 `id: <seq>` / `event` / `data`；连接或重连时按 `Last-Event-ID`（或 `?after=`）补发缓冲中之后的事件再进入实时；订阅者队列满时断开，由客户端带游标重连（D9）；每 15 秒 `: ping`。断流后图表用 `GET /api/jobs/{id}/metrics` 快照恢复。
+
+### 5.8 检查点与回放
+
+| 来源 | 布局（已对照源码） |
+| --- | --- |
+| LeRobot | `<output>/checkpoints/<6+位步数>/pretrained_model/model.safetensors`，同级 `training_state/training_step.json` |
+| mjlab | `<run_dir>/model_<iter>.pt`，同目录有随存导出的 ONNX 与 `params/*.yaml` |
+
+**状态向量策略的浏览器回放（承诺）**：`POST /api/checkpoints/{id}/replay-build` 创建 `sim_build` 作业，在 mjswan 环境运行生成的构建脚本：`Builder(base_path="/sim/<build_id>/")` → `add_mjlab_scene(task, play=True)` → `add_policy(policy=onnx.load(<本地 ONNX>), …)` → `build()`。以本地 ONNX 为准，不依赖 W&B 云端。**待集成验证**。
+
+**VLA 回放（分两级）**：一级（承诺）——训练侧媒体，`GET /api/jobs/{id}/media` 列出，两端可看；二级（实验，默认关闭）——浏览器内闭环，能力位恒为 `false`，接口返回 `501` 并列出阻塞点：(1) LeRobot 无 SmolVLA ONNX 导出；(2) mjswan 策略接口无图像 / 语言观测项；(3) 需浏览器端分词器与流匹配推理循环；(4) 450M 级模型在 ONNX Runtime Web 中的可行性未验证。
+
+### 5.9 仿真层
+
+**场景包**是仿真的分发单元：一个目录、一个基路径 `/sim/<build_id>/`。
+
+| 类型 | 生成方式 | 依赖 | 用途 |
+| --- | --- | --- | --- |
+| 内置 / 轻量 | `sim.builder` 按 mjswan **文档格式**写 `manifest.json`，MJCF 打成 `.mjz`，配上策略 JSON 与 ONNX，另写 `robooh.json` | 仅标准库 | 自有场景，两端皆可生成 |
+| mjswan | 在 mjswan 环境运行 `mjswan.Builder` | mjswan 0.14、mujoco 3.11、Node 24+ | RL 检查点回放 |
+
+已核实的事实：mjswan 0.14.0 读取根目录的 `manifest.json`（`format` ≤ 11，`version` 须为发行版本号）；旧式 `assets/config.json` 会被拒绝。两点在浏览器实测中才发现：(1) `policy_joint_names` 只列**策略驱动的关节**——引擎要求其中每个关节都有执行器，否则整个动作映射为空；(2) 动作项的 `actuator_names` 按**策略关节的名字**匹配（正则，沿用 mjlab 的 `find_joints_by_actuator_names`），不是执行器名。任一写错，动作项都被静默跳过：策略有输出，而机器人不动。场景内路径相对 `<project-id>/<scene-id>/`；`.mjz` 是 MJCF 目录树的 ZIP，顶层唯一的 `.xml` 作为入口，解包进 MuJoCo 虚拟文件系统的 `/working`。单线程 WASM 不需要 COOP/COEP；平台对 `/sim/*` 仍附带这两个响应头（对单线程包无副作用）。
+
+**`robooh.json`**（平台自有的场景元数据，与 mjswan 清单分离）：类别标签、一句话介绍、来源与许可、策略合约摘要、自由操纵的按键到命令项映射、演示指令、扰动方式、是否可录制、是否可评测、教程链接。
+
+**Sim Host 与宿主的集成面**：公开引擎提供 `commands.set`、`events.fire`、`play/pause/reset`、`captureThumbnail`、`cameraFeeds.attach` 与 MDP 状态；关节 / 根位姿 / 传感器经 `EnginePlugins` 的自定义项读取（`runner.getContext()` 可得 `mjModel` / `mjData`）。Sim Host 在注册时上报 `features`，后端与界面只相信上报的能力。
+
+### 5.10 仿真代理通道 `/ws/sim`
+
+| 方向 | 消息 |
+| --- | --- |
+| C→S | `register {scene_id, tools[], features[], controls[]}` → `registered {endpoint_id}` |
+| S→C | `load {build_id, project_id, scene_id, policy_id\|null}` → `loaded {…}` / `error` |
+| S→C | `command {id, value}`、`reset`、`play`、`pause`、`push` |
+| S→C | `tool_call {call_id, session_id, name, arguments, timeout_s}` → C→S `tool_result {…}` |
+| C→S | `state {episode, time, joint_pos?, root_pos?, …}`（节流遥测） |
+| S→C | `record_start {dataset_id, episode_index, task, fps}`；C→S `record_frame {…}`、`record_episode {…}`；S→C `record_stop` |
+| S→C | `eval_start {evaluation_id, episodes, max_steps, policy_id}`；C→S `eval_episode {…}`、`eval_done {…}` |
+| 双向 | `ping` / `pong` |
+
+主应用 ↔ Sim Host 之间用同样的消息形状经 `postMessage` 转发，Sim Host 自行连接 `/ws/sim`。
+
+### 5.11 采集（采集台）
+
+**数据集来源**：
+
+| 来源 | 识别方式 | 说明 |
+| --- | --- | --- |
+| `download` | HF 缓存中的 `datasets--<org>--<name>/snapshots/*` 且含 `meta/info.json` | LeRobot 格式，可直接训练 |
+| `sim` | `data/datasets/<id>/`，`source = "sim"` | 用户在仿真里操纵录制，RoboOH 原始格式 |
+| `synthetic` | 同上，`source = "synthetic"` | 场景演示脚本生成，带随机扰动 |
+| `real` | 同上，`source = "real"` | 真机采集（经 LeRobot 工具） |
+
+**RoboOH 原始格式**：`dataset.json`（元数据：场景、fps、特征形状、任务说明、条数）+ `episodes/<6 位序号>.json`（`task`、`obs_state[T, Ds]`、`actions[T, Da]`、`commands[T, Dc]`、`timestamps[T]`、`terminated`、`images: [文件名]`）+ 可选的 JPEG 帧。每条可带一条指令文本，供 VLA 的语言条件使用。
+
+**录制流程**：采集台创建数据集（`POST /api/datasets`）→ 后端经 `/ws/sim` 让 Sim Host 进入录制态 → 每帧上报 `record_frame` → 一条结束上报 `record_episode` 并落盘 → 达到条数或用户停止。**合成数据**走同一条通道，只是指令来自场景的演示脚本而非人。
+
+**转换为 LeRobot 格式**：`POST /api/datasets/{id}/export` 创建 `dataset_export` 作业，在 lerobot 环境运行生成的脚本，用 LeRobot 自身的 `LerobotDataset` 接口写入，避免在后端复刻其格式。转换后数据集标记为“可训练”，训练台的 VLA 表单用 `--dataset.repo_id` + `--dataset.root` 指向它。
+
+**真机采集**：`lerobot-record` 的参数高度依赖具体机器人型号，首版只展示可用性与命令模板，不提供一键启动。
+
+### 5.12 评测（评测台）
+
+**评测记录**：`{id, created_at, subject: {kind: "policy", build_id, policy_id} | {kind: "checkpoint", checkpoint_id}, method, status, config, results, error, job_id}`。
+
+| 方式 | 机制 | 可用性 |
+| --- | --- | --- |
+| `browser` | Sim Host 重置并运行策略直到终止或步数上限，重复 N 回合，回报每回合的步数、时长、终止原因；可选“关闭策略”对照组 | 存在带策略且可评测的场景 |
+| `server` | RL：mjlab `play`。VLA：`lerobot-eval` 只接它内置的几种环境，评测不了自定义场景，需要另写一个在 MuJoCo 里闭环运行策略的服务端运行器。都以作业形式运行 | 依赖对应训练能力；RL **待集成验证**，VLA 的运行器 **待实现** |
+| `media` | 列出并播放作业媒体目录里的视频 | 恒可用 |
+
+浏览器评测只说明策略在该仿真场景中的表现，响应体与界面都写明“不代表真机或训练环境的结论”。
+
+### 5.13 RUA
+
+分层对齐 uni-robot-agent：Agent（`rua.llm` + `LlmPlanner`）/ 编排（`rua.session`）/ Tool（`rua.tools`）/ Service（`rua.adapters`）/ Backend（Sim Host 内的执行器）。无 LLM 时用 `PresetPlanner` 按预置文件逐轮产出工具调用。
+
+**工具注册表**（照搬上游 Clean Mode schema）：
+
+| 工具 | 入参 | 必填 | 约束 |
+| --- | --- | --- | --- |
+| `move` | `profile?`、`targets`、`max_steps?`、`position_tolerance_m?`、`orientation_tolerance_rad?` | `targets` | `targets[]: {arm, pose: [x,y,z,roll,pitch,yaw], gripper? 或 gripper_opening_m?}`；`max_steps` 1–24 |
+| `hold` | `steps?` | — | 1–40，默认 1 |
+| `capture_scene` | `cameras?` | — | 省略 = 全部视角；不推进物理步 |
+| `finish` | `status`、`summary` | 两者 | `status ∈ {success, failure, give_up}` |
+
+反馈结构对齐上游：`call_ok`、`error`、state、feedback、`remaining_steps`、`snapshot_id`、`artifact_error`。**工具调用成功、Agent 完成、任务成功三者相互独立**：`finish` 只记录 Agent 申报，`task_success` 恒为 `null`。
+
+**会话循环**：初始观测 → 决策 → `tool_call` → 适配器执行 → 反馈 → 写入历史 → 下一轮。终止条件：`finish` / 超过 `max_turns` / 连续无有效工具调用 / 适配器不可用 / 取消。
+
+**适配器**（`auto`）：有已注册且声明支持该工具的仿真端 → `sim`；否则 → `scripted`（预置反馈，字段 `source: "preset"`）。会话响应带 `adapter` 与 `warnings`，界面据此标注。
+
+**LLM 接入**：OpenAI 兼容 `POST {endpoint}/chat/completions`（Ollama 的 `/v1` 即兼容端点），带 `tools` 做 function calling；不支持的端点退化为“输出单个 JSON 对象”的提示模式。默认只允许回环地址。
+
+### 5.14 ROS 2 桥接
+
+仅 Linux。`RosBridgeManager` 管理 `ros2 launch rosbridge_server rosbridge_websocket_launch.xml` 子进程（经 ROS 工具链环境启动，默认 `ROS_LOCALHOST_ONLY=1`），轮询 TCP 端口直至可连。
+
+| 方法 | 路径 | 结果 |
+| --- | --- | --- |
+| GET | `/api/ros-bridge` | `{supported, status, ws_url, port, pid, reason, fix, log_tail, mappings}` |
+| POST | `/api/ros-bridge/start` | `200`；非 Linux `403 {error:"ros_bridge_disabled"}`；未安装 `503 {error:"ros_bridge_not_installed", fix}`；已在运行 `409` |
+| POST | `/api/ros-bridge/stop` | `200 {status:"stopped"}` |
+
+话题映射如实区分支持程度：`/cmd_vel` → 速度命令项（支持，要求场景含速度命令组）；相机缩略图、episode 状态（支持）；`/joint_states`、`/imu/data`（需状态旁路插件，**未实现**）。验收不变：外部节点发布 `/cmd_vel`，浏览器中的机器人响应。
+
+### 5.15 WAM（实验性）
+
+进入前必须看到许可提示并确认。提示原文如实表述：Hub 元数据标注 Apache-2.0；另有非商用许可（CC BY-NC-SA 4.0）的说法，状态未决；模型为 gated，需自行获取权重。仅提供外部进程接入与健康检查；任何训练 / 微调入口返回 `501`。
+
+### 5.16 远程训练
+
+`/api/remote/*` 一律 `501 {error:"remote_unavailable"}`。
+
+## 6. API 契约
+
+错误体统一为 `{error: <code>, reason: <可读原因>, [fix]: <修复提示>}`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/capabilities`、POST `/api/capabilities/refresh` | 能力声明、强制刷新 |
+| GET | `/api/overview` | 总览数据：各台的内容计数与最近活动 |
+| GET | `/api/system/info` | 版本、数据目录、运行时长 |
+| GET | `/api/jobs`、POST `/api/jobs` | 列表；`{paradigm, config}` → `202`，能力不足 `403`，校验失败 `422` |
+| GET | `/api/jobs/{id}`、`/stream`、`/metrics`、`/logs`、`/media`、`/media/{name}` | 详情、SSE、指标快照、日志、媒体 |
+| POST | `/api/jobs/{id}/cancel`；DELETE `/api/jobs/{id}` | 取消；删除（`?purge=true` 连同文件） |
+| GET | `/api/jobs/schema`、`/api/training/tasks` | 配置的 JSON Schema；mjlab 任务发现 |
+| GET | `/api/checkpoints`；POST `/api/checkpoints/{id}/replay-build` | 检查点列表；回放构建（VLA 返回 `501` 与阻塞点） |
+| GET | `/api/sim/builds`、`/api/sim/scenes`、`/api/sim/endpoints` | 场景包、场景清单（含 `robooh.json`）、已连接的仿真端 |
+| GET | `/sim/{build_id}/...` | 场景包静态托管 |
+| GET/POST | `/api/datasets`；GET `/api/datasets/{id}`、`/{id}/episodes/{n}` | 数据集列表 / 创建（`{name, scene_id, task, source}`）/ 详情 / 单条 |
+| POST | `/api/datasets/{id}/export`；DELETE `/api/datasets/{id}` | 转 LeRobot 格式（作业）；删除 |
+| GET/POST | `/api/evaluations`；GET `/api/evaluations/{id}`、`/stream` | 评测列表 / 创建 / 详情 / SSE |
+| GET | `/api/rua/tools`、`/api/rua/presets`、`/api/rua/llm/models` | 工具 schema、预置规划、模型列表 |
+| POST | `/api/rua/session`；GET `/api/rua/sessions`、`/{id}`、`/{id}/stream`、`/{id}/observations/{file}`；POST `/{id}/cancel` | RUA 会话 |
+| GET/POST | `/api/ros-bridge`、`/start`、`/stop` | 见 §5.14 |
+| GET/POST | `/api/wma`、`/api/wma/acknowledge`、`/api/wma/health` | 见 §5.15 |
+| ANY | `/api/remote/*` | `501` |
+| WS | `/ws/sim` | 仿真代理通道（§5.10） |
+
+## 7. 安全与边界
+
+| 风险 | 处理 |
+| --- | --- |
+| LLM endpoint 造成服务端请求伪造 | 默认仅允许回环地址；`rua.allow_remote_llm` 才放开 |
+| 检查点 / 媒体 / 观测路径穿越 | 文件接口把解析后的路径限制在允许的根目录内 |
+| ROS 桥接暴露到局域网 | 默认 `ROS_LOCALHOST_ONLY=1` |
+| 训练进程残留 | 进程组终止 + 宽限后强杀；后端退出时清理所有子进程 |
+| `extra_args` 任意开关 | 只接受 `--` 开头的 token，不得覆盖平台固定注入项 |
+| WAM 许可 | 强制提示与确认，不提供训练入口 |
+| 第三方场景与权重 | 仓库只分发本项目自制的资产；第三方资源由用户自行导入，界面显示其来源与许可 |
+
+## 8. 测试与验收
+
+**自动化测试**：命令构建逐项断言且有覆盖禁用项的反例；LeRobot 真实格式的指标行与精确步数重建；TFRecord 读取器；能力矩阵（OS × GPU × 工具链）；作业生命周期（完成 / 失败 / 取消 / 重启中断）；SSE 补发；RUA 循环与预算；数据集发现与录制落盘；评测汇总；各 `403 / 501 / 503` 的错误体。
+
+**浏览器验收清单**（参照 dive-into-embodied-ai 的在线仿真验收项）：键盘与触屏操纵；松键即停；窗口失焦清零指令；暂停 / 重置；重复加载；加载失败后的重试入口；窄屏布局；浅色与深色。
+
+**迭代验收**：
+
+| 迭代 | 步骤 | 通过标准 |
+| --- | --- | --- |
+| 一 | 两端打开仿真台 | 内置场景可列出、可播放、可用键盘操纵；行为一致，无后端仿真依赖 |
+| 一 | 仿真台 → 采集台 → 评测台走一遍 | 示例数据可生成并落盘；浏览器评测给出带对照的结果 |
+| 二 | Ubuntu 提交 SmolVLA 微调 | 曲线步数正确；检查点被识别；Windows 上训练入口禁用且原因可见 |
+| 二 | 配置了 mjlab 的 NVIDIA 机器上提交短训练 | 预热先跑；TensorBoard 指标出现；录像进入媒体列表 |
+| 三 | Ubuntu 启动 ROS 桥接并发布 `/cmd_vel` | `ws_url` 可连；浏览器中的机器人响应 |
+| 三 | 自然语言指令（预置 / 本地 LLM） | 时间线完整呈现 指令 → 工具调用 → 执行反馈 → 下一步决策；执行来源标注清楚 |
+
+## 9. 实施状态
+
+截至 2026-12-14，开发分支 `feat/robooh-lab`。「已验证」指有自动化测试，并且在真实浏览器或真实 MuJoCo 里跑过；没有验证的地方照实写。
+
+| 模块 | 状态 | 怎么验证的 |
+| --- | --- | --- |
+| §5.1–5.3 进程模型、配置、环境注册表 | 已实现 | 测试 |
+| §5.4 能力声明（显卡探测覆盖 NVIDIA 与 AMD） | 已实现 | 测试；本机实测 |
+| §5.5–5.8 作业系统、日志归一化、事件流、检查点 | 已实现 | 测试；训练命令行逐个参数对照本机 LeRobot 0.4.4 的源码与帮助 |
+| §5.9 仿真层：场景包格式、ONNX 写入器、三个内置场景 | 已实现 | 测试；倒立摆的策略经真实 ONNX Runtime 求值、场景包经 mjswan 自带的读取器解析；机械臂两个场景在原生 MuJoCo 里演练到完成判据成立 |
+| Sim Host（仿真台的内核） | 倒立摆已验证；机械臂的逆运动学遥操作与脚本演示进行中 | 真实 Chromium |
+| §4 界面（五个工作台、操作指引） | 未开始；目前只有仿真宿主页 | |
+| §5.10 仿真代理通道 `/ws/sim` | 未开始 | |
+| §5.11 采集、§5.12 评测 | 未开始 | |
+| §5.13 RUA、§5.14 ROS 2 桥接、§5.15 WAM、§5.16 远程训练 | 未开始 | |
+| §6 API 契约与应用装配 | 未开始：后端尚不能作为服务启动 | |
+| 部署到 GitHub Pages | 未开始：目前只能本机运行 | |
+
+真实训练（LeRobot、mjlab）还没有在本平台里端到端跑过。执行器的命令行是对的，但「提交一个作业并训练出检查点」这条链路要等应用装配完成后再验证。
+
+## 10. 与微课的对齐
+
+Lab 是微课《RoboOH 具身智能实战》的在线实操环境。课程 15 讲、8 个模块，任务驱动、以实践为主，每讲一个实操作业和三条可检查的验收标准。Lab 的组织方式因此定成两条：
+
+**五个工作台。** 课程大纲规定在线 Lab 有仿真台、采集台、训练台、评测台、部署台，§4 的信息架构按此扩展：部署台做模型导出、转换（量化）前后的精度对比与延迟预算；没有板子的学员在那里完成第 14 讲的全部作业。
+
+**操作指引跟着讲次走。** 每一讲在 Lab 里是一串步骤，每一步是「讲一个概念 → 在工作台里做一个真实操作 → 系统确认这一步完成了」。完成条件对着该讲的验收标准来定，能由程序检查；进度保存在浏览器里。作业只给任务和验收标准，不替学员设计方案，这与教案的写法约定一致。
+
+| 讲 | 在 Lab 里要能做的事 | Lab 现状 |
+| --- | --- | --- |
+| 1 | 仿真台选「叠衣服」，输入一句指令，看到动作序列与「任务完成」；环境检查单 | 叠衣服场景已有；指令入口未做 |
+| 2 | 网页终端跑 `ros2` 命令；在工作区写节点，订阅图像与关节状态 | 未开始 |
+| 3 | 向仿真机器人发关节指令，画面里看动作；给出动作契约表 | 未开始 |
+| 4 | 采集台遥操作录 30 条带指令的演示，逐帧回看；数据集解读卡 | 未开始 |
+| 5 | 训练台用 ACT 训练；评测台跑不少于 20 局；失败归因四分类 | 作业系统已有；页面与评测未做 |
+| 6–7 | 微调 SmolVLA；同一检查点换指令；建测试集、补数据、重训 | 训练执行器已有；评测未做 |
+| 8–9 | 世界动作模型的想象与打分 | 未开始 |
+| 10–12 | 建技能包并登记；Agent 编排；RUA 回路与授权对照 | 未开始 |
+| 13 | 同一任务三条路线对比 | 未开始 |
+| 14 | 部署台：转换、精度对比、延迟预算 | 未开始 |
+| 15 | 毕业设计「收拾桌面」：叠衣服、收杯子、扔垃圾 | 叠衣服场景已有；其余未做 |
+
+场景按课程的任务命名：**收杯子、叠衣服、扔垃圾**，以及综合三者的「收拾桌面」。第 1 讲练习里的「把这件 T 恤叠好」对应叠衣服场景。
+
+**两条不在课程主线、但 Lab 必须支持的能力：**
+
+- **逆运动学。** 课程把它归为底座细节、不展开推导。Lab 里它是机械臂遥操作的基础：操作者给捏合点的位置和工具俯仰角，`robooh_ik` 解出关节目标。界面提供关节空间与笛卡尔空间两种操作方式，教程里作为进阶旁支。
+- **强化学习。** 课程以模仿学习为主。Lab 保留强化学习范式：选任务、训练、导出 ONNX、回到浏览器回放并评测。有 NVIDIA 显卡时走 mjlab；本机是 AMD 显卡，计划另内置一个基于原生 MuJoCo 与 PyTorch 的 PPO 训练器，让这条路线在没有 NVIDIA 的机器上也能跑（未实现）。
+
+**术语**按教案的约定：Agent 不译；WAM = World Action Model（世界动作模型）；System 1 叫「动作策略」，技能是把策略封装成能调用的能力；四种范式并列：VLA、WAM、Agent 编排、RUA。
+
+**由此新增、原设计没有的 Lab 能力：** 网页终端与 ROS 2 话题桥（第 2、3、10–12 讲）；数据集解读卡；评测的失败归因四分类（感知错、策略错、指令理解错、执行与环境错）；测试集（指令文本加场景摆放），失败样本回采集台补录；移动操作模型 LeKiwi（SO-101 装在三轮全向底盘上），为 Agent 控制打基础。
