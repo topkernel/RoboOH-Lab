@@ -71,6 +71,26 @@ MJLAB_RESERVED = (
     "--agent.run-name",
     "--agent.upload-model",
 )
+#: mjrl-lab's `scripts/train.py` (and the `_cli.py` it shares with play and export): what a job
+#: settles for itself — what it trains, how, and for how long — and what would make it not be the
+#: training it says it is. Spellings as the scripts define them; checked 2026-12-14.
+MJRL_RESERVED = (
+    "--task",
+    "--model",  # the asset: the task's default, whatever the checkout's .env says
+    "--scene",  # the world: the task's own (a scene can change the ground)
+    "--backend",
+    "--device",
+    "--num_envs",
+    "--max-iterations",
+    "--headless",
+    "--tensorboard",
+    "--no-tensorboard",
+    "--logger",
+    "--resume",  # from a checkpoint the job's directory does not have
+    "--checkpoint",
+    "--dry-run",
+    "--list",
+)
 
 
 def _check_extra_args(values: list[str], reserved: tuple[str, ...]) -> list[str]:
@@ -109,9 +129,21 @@ class VlaTrainConfig(BaseModel):
 
 
 class RlTrainConfig(BaseModel):
-    task: str = Field(min_length=1, description="mjlab 任务 ID，例如 Mjlab-Velocity-Flat-Unitree-G1")
+    task: str = Field(
+        min_length=1,
+        description=(
+            "任务 ID：mjlab 的（如 Mjlab-Velocity-Flat-Unitree-G1），或 mjrl-lab 仓库的（如 jumper.tripod）"
+        ),
+    )
+    #: "gpu" trains with mjlab on an NVIDIA GPU, "cpu" with mjrl-lab on the processor. "auto" is
+    #: settled when the job is accepted, by what this machine can train with.
+    backend: Literal["auto", "gpu", "cpu"] = "auto"
+    #: Parallel environments, which is PPO's batch size. The default is the GPU's; the processor's
+    #: is `RL_CPU_NUM_ENVS`, taken when `backend` is "cpu" and this is left out.
     num_envs: int = Field(default=4096, ge=1, le=1_000_000)
     max_iterations: int = Field(default=300, ge=1, le=1_000_000)
+    #: From here to `warmup`, mjlab's script only (jobs/mjrl.py says what becomes of them on the
+    #: processor).
     save_interval: int = Field(default=50, ge=1)
     logger: Literal["tensorboard", "wandb_offline", "wandb_online"] = "tensorboard"
     video: bool = True
@@ -138,9 +170,9 @@ class SimBuildConfig(BaseModel):
     #: None puts it under reinforcement learning and the task's robot.
     classification: dict[str, Any] | None = None
     project_name: str = "RoboOH-Lab"
-    #: The environment the build runs in: the one that knows the task. A checkpoint trained in
-    #: mjrl-lab is built there, with `repo` naming its checkout.
-    toolchain: str = Field(default="mjswan", pattern=r"^[a-z][a-z0-9_-]{0,31}$")
+    #: The environment the build runs in: the one that knows the task. None is the one the
+    #: checkpoint was trained in (mjrl-lab for the processor, mjlab for the GPU, mjswan otherwise).
+    toolchain: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,31}$")
 
 
 class DatasetExportConfig(BaseModel):

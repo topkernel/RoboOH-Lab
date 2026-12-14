@@ -21,12 +21,17 @@ from robooh_lab.platform import (
     ToolchainStatus,
 )
 from robooh_lab.platform.capabilities import build_capabilities
-from robooh_lab.settings import Settings
-from robooh_lab.toolchains import ToolchainRegistry
+from robooh_lab.settings import Settings, ToolchainSettings
+from robooh_lab.toolchains import TOOLCHAIN_NAMES, ToolchainRegistry
 
 
 def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
-    return Settings(server={"data_dir": tmp_path / "data"}, **overrides)
+    # Every toolchain is named, disabled unless said otherwise. Settings sources merge their
+    # dicts, so an empty `toolchains` would let the developer's own robooh.toml (which names a
+    # conda environment and a checkout on this or that machine) decide what a test sees.
+    toolchains = {name: ToolchainSettings(kind="disabled") for name in TOOLCHAIN_NAMES}
+    toolchains.update(overrides.pop("toolchains", {}))
+    return Settings(server={"data_dir": tmp_path / "data"}, **overrides, toolchains=toolchains)
 
 
 def status(name: str, available: bool = True, **details: Any) -> ToolchainStatus:

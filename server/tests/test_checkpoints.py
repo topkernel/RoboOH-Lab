@@ -10,9 +10,11 @@ import pytest
 from conftest import make_capability_service, make_settings
 from robooh_lab.checkpoints import CheckpointService, checkpoint_id, parse_checkpoint_id
 from robooh_lab.jobs.manager import JobError, JobManager
-from robooh_lab.jobs.models import Job, JobKind, JobStatus
+from robooh_lab.jobs.models import Job, JobKind, JobStatus, SimBuildConfig
 from robooh_lab.platform.capabilities import VLA_BROWSER_REPLAY_BLOCKERS
-from robooh_lab.settings import REPO_ROOT
+from robooh_lab.settings import REPO_ROOT, ToolchainSettings
+from robooh_lab.sim.mjswan_build import SimBuildExecutor
+from robooh_lab.sim.service import SimService
 
 
 def touch(path: Path, size: int = 16) -> Path:
@@ -122,6 +124,58 @@ async def test_the_run_directory_is_found_without_being_recorded(tmp_path: Path)
     checkpoints = await CheckpointService(manager, caps).list()
     # The latest run directory is the one on disk, not the one sorted as text.
     assert [c.step for c in checkpoints] == [20]
+
+
+async def test_a_processors_run_directory_is_found_the_same_way(tmp_path: Path) -> None:
+    """mjrl-lab's script logs by model and task rather than by job: `logs/<model>/<task>/<stamp>/`."""
+    settings = make_settings(tmp_path)
+    caps = make_capability_service(settings)
+    manager = JobManager(settings, caps.registry, caps)
+    job = await record(settings, manager, "rl_c", JobKind.rl_train)
+    logs = manager.job_dir(job) / "logs"
+    touch(logs / "jumper" / "jumper.flat" / "2026-12-14_10-00-00" / "model_10.pt")
+    touch(logs / "jumper" / "jumper.tripod" / "2026-12-14_11-00-00" / "model_20.pt")
+
+    checkpoints = await CheckpointService(manager, caps).list()
+    assert [(c.id, c.step) for c in checkpoints] == [("rl_c-20", 20)]
+
+
+async def test_a_replay_is_built_where_its_checkpoint_was_trained(tmp_path: Path) -> None:
+    """A task is known where it was defined, and mjrl-lab's only in its own environment."""
+    checkout = Path("/somewhere/jumper")
+    settings = make_settings(
+        tmp_path, toolchains={"mjrl": ToolchainSettings(kind="conda", name="jumper", project=checkout)}
+    )
+    caps = make_capability_service(settings, mjrl=True)
+    manager = JobManager(settings, caps.registry, caps)
+    service = CheckpointService(manager, caps)
+    build = SimBuildExecutor(settings, caps.registry, SimService(settings))
+    build.checkpoints = service
+    for job_id, task in (
+        ("rl_cpu", "jumper.tripod"),
+        ("rl_gpu", "Mjlab-Velocity-Flat-Unitree-G1"),
+        ("rl_old", "Unitree-Go2-Flat-v0"),
+    ):
+        await record(settings, manager, job_id, JobKind.rl_train, {"task": task})
+    for job_id, said in (("rl_cpu", {"backend": "cpu"}), ("rl_gpu", {"backend": "gpu"}), ("rl_old", {})):
+        run_dir = manager.job_dir(manager.get(job_id)) / "logs" / "jumper" / "x" / "2026-12-14_21-13-20"
+        touch(run_dir / "model_50.pt")
+        touch(run_dir / "2026-12-14_21-13-20.onnx")
+        manager.get(job_id).artifacts = {"run_dir": str(run_dir), **said}
+    trained = Path(manager.get("rl_cpu").artifacts["run_dir"]) / "2026-12-14_21-13-20.onnx"
+
+    request, toolchain = await build.resolve("b1", SimBuildConfig(checkpoint_id="rl_cpu-50"))
+    assert toolchain == "mjrl" and request.repo == checkout
+    assert request.task == "jumper.tripod" and request.policy == trained
+    assert request.policy_name == "第 50 步" and request.policy_source["backend"] == "cpu"
+    request, toolchain = await build.resolve("b2", SimBuildConfig(checkpoint_id="rl_gpu-50"))
+    assert toolchain == "mjlab" and request.repo is None
+    assert request.policy_source["backend"] == "gpu"
+    # A job from before either said how it was trained: mjswan's own registry.
+    assert (await build.resolve("b3", SimBuildConfig(checkpoint_id="rl_old-50")))[1] == "mjswan"
+    # Said by hand, that wins.
+    said = SimBuildConfig(checkpoint_id="rl_cpu-50", toolchain="mjswan")
+    assert (await build.resolve("b4", said))[1] == "mjswan"
 
 
 async def test_lookup_and_the_errors_it_gives(tmp_path: Path) -> None:

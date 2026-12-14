@@ -54,8 +54,12 @@ class SimBuildExecutor(Executor):
     def uses_gpu(self, config: dict[str, Any]) -> bool:
         return False  # conversion only; the GPU is free for training meanwhile
 
-    async def request(self, build_id: str, cfg: SimBuildConfig) -> TaskImport:
-        """What is to be built — the checkpoint's policy in its task — as the page should tell it."""
+    async def resolve(self, build_id: str, cfg: SimBuildConfig) -> tuple[TaskImport, str]:
+        """What is to be built — the checkpoint's policy in its task — as the page should tell it,
+        and the toolchain to build it in.
+
+        Left unsaid, that is the environment the checkpoint was trained in: a task is known where
+        it was defined, and mjrl-lab's are known only in its own environment."""
         if self.checkpoints is None:
             raise PlanError("检查点服务未就绪")
         checkpoint = await self.checkpoints.get(cfg.checkpoint_id)
@@ -64,45 +68,74 @@ class SimBuildExecutor(Executor):
         task = cfg.task or checkpoint.task
         if not task:
             raise PlanError("不知道这个检查点对应的任务，请在提交时指定 task")
-        return TaskImport(
-            build_id=build_id,
-            name=f"回放 · {checkpoint.job_title} · 第 {checkpoint.step} 步",
-            description="由训练检查点构建的浏览器回放场景包。",
-            task=task,
-            repo=Path(cfg.repo).expanduser() if cfg.repo else None,
-            policy=Path(checkpoint.onnx),
-            policy_name=f"第 {checkpoint.step} 步",
-            policy_summary="训练途中在这一步存下的策略，原样导出。",
-            policy_source={
-                "kind": "checkpoint",
-                "job_id": checkpoint.job_id,
-                "step": checkpoint.step,
-                "task": checkpoint.task,
-            },
-            project=cfg.project_name,
-            scene=SceneMeta(
-                id="",
-                name="",
-                category="RL 运控",
-                robot=task_body(task)["name"],
-                description=REPLAY_DESCRIPTION,
-                classification=cfg.classification
-                or {"lessons": [], "paradigms": ["rl"], "body": task_body(task)},
+        toolchain_name = cfg.toolchain or self._trained_with(checkpoint) or "mjswan"
+        repo = Path(cfg.repo).expanduser() if cfg.repo else None
+        if repo is None and toolchain_name == "mjrl":
+            project = self.toolchain("mjrl").settings.project
+            repo = project.expanduser() if project else None
+            if repo is None:
+                raise PlanError("toolchains.mjrl 没有指向 mjrl-lab 仓库：设置 project 为仓库根目录")
+        return (
+            TaskImport(
+                build_id=build_id,
+                name=f"回放 · {checkpoint.job_title} · 第 {checkpoint.step} 步",
+                description="由训练检查点构建的浏览器回放场景包。",
+                task=task,
+                repo=repo,
+                policy=Path(checkpoint.onnx),
+                policy_name=f"第 {checkpoint.step} 步",
+                policy_summary="训练途中在这一步存下的策略，原样导出。",
+                policy_source={
+                    "kind": "checkpoint",
+                    "job_id": checkpoint.job_id,
+                    "step": checkpoint.step,
+                    "task": checkpoint.task,
+                    "backend": self._backend_of(checkpoint),
+                },
+                project=cfg.project_name,
+                scene=SceneMeta(
+                    id="",
+                    name="",
+                    category="RL 运控",
+                    robot=task_body(task)["name"],
+                    description=REPLAY_DESCRIPTION,
+                    classification=cfg.classification
+                    or {"lessons": [], "paradigms": ["rl"], "body": task_body(task)},
+                ),
             ),
+            toolchain_name,
         )
+
+    async def request(self, build_id: str, cfg: SimBuildConfig) -> TaskImport:
+        request, _ = await self.resolve(build_id, cfg)
+        return request
+
+    def _backend_of(self, checkpoint: Any) -> str | None:
+        """How the checkpoint's job says it was trained: "cpu", "gpu", or nothing."""
+        jobs = getattr(self.checkpoints, "jobs", None)
+        if jobs is None:
+            return None
+        try:
+            job = jobs.get(checkpoint.job_id)
+        except Exception:
+            return None
+        return job.artifacts.get("backend") or job.config.get("backend")
+
+    def _trained_with(self, checkpoint: Any) -> str | None:
+        return {"cpu": "mjrl", "gpu": "mjlab"}.get(self._backend_of(checkpoint) or "")
 
     async def plan(self, job_id: str, config: dict[str, Any], job_dir: Path) -> list[Stage]:
         cfg = SimBuildConfig.model_validate(config)
-        request = await self.request(job_id, cfg)
-        if cfg.toolchain not in self.registry.items:
-            raise PlanError(f"没有名为 {cfg.toolchain} 的工具链")
-        toolchain = self.toolchain(cfg.toolchain)
+        request, toolchain_name = await self.resolve(job_id, cfg)
+        if toolchain_name not in self.registry.items:
+            raise PlanError(f"没有名为 {toolchain_name} 的工具链")
+        toolchain = self.toolchain(toolchain_name)
         location = await toolchain.locate()
         if not location.ok:
-            raise PlanError(location.reason or f"{cfg.toolchain} 环境不可用")
+            raise PlanError(location.reason or f"{toolchain_name} 环境不可用")
         python = toolchain.python()
         if python is None:
-            raise PlanError(f"{cfg.toolchain} 环境里找不到 python")
+            raise PlanError(f"{toolchain_name} 环境里找不到 python")
         # The job's id is the build's id: the output directory is named after it.
         build_dir = self.sim.builds_dir / job_id
         build_dir.mkdir(parents=True, exist_ok=True)
@@ -121,6 +154,8 @@ class SimBuildExecutor(Executor):
                 argv=stage_argv(python, job_dir / "build", spec),
                 # A task from a repository reads its scene from paths relative to the checkout.
                 cwd=request.repo or build_dir,
+                # In the environment that knows the task, not the backend's own.
+                toolchain=toolchain_name,
                 label="mjswan build",
                 env=BUILD_ENV,
             )

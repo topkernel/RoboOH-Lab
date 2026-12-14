@@ -2,8 +2,9 @@
 
 Layouts were read from the sources that write them: LeRobot's `save_checkpoint` docstring
 (`checkpoints/<step>/pretrained_model/model.safetensors`) and mjlab's runner (a `model_<it>.pt`
-with an ONNX export beside it). Scanning happens on request rather than being cached, so a
-checkpoint that a still-running or interrupted job already wrote is still discoverable.
+with an ONNX export beside it, under `logs/<job>/<stamp>/` from mjlab's own script and under
+`logs/<model>/<task>/<stamp>/` from mjrl-lab's). Scanning happens on request rather than being
+cached, so a checkpoint that a still-running or interrupted job already wrote is still discoverable.
 """
 
 from __future__ import annotations
@@ -46,6 +47,14 @@ def parse_checkpoint_id(value: str) -> tuple[str, int]:
     return job_id, int(step)
 
 
+def newest_run_dir(logs: Path) -> Path | None:
+    """Where a run that never said where it logs wrote: the newest directory, two or three deep,
+    that holds a checkpoint — either script's layout."""
+    runs = [path for pattern in ("*/*", "*/*/*") for path in logs.glob(pattern)]
+    runs = [path for path in runs if path.is_dir() and any(path.glob("model_*.pt"))]
+    return max(runs, key=lambda path: (path.stat().st_mtime, path.name), default=None)
+
+
 class CheckpointService:
     def __init__(self, jobs: JobManager, capabilities: CapabilityService) -> None:
         self.jobs = jobs
@@ -78,9 +87,8 @@ class CheckpointService:
                 )
         elif job.kind == JobKind.rl_train:
             run_dir = Path(job.artifacts["run_dir"]) if job.artifacts.get("run_dir") else None
-            if (run_dir is None or not run_dir.is_dir()) and (job_dir / "logs" / job.id).is_dir():
-                candidates = sorted((job_dir / "logs" / job.id).iterdir())
-                run_dir = candidates[-1] if candidates else None
+            if run_dir is None or not run_dir.is_dir():
+                run_dir = newest_run_dir(job_dir / "logs")
             for item in scan_run(run_dir)["checkpoints"] if run_dir else []:
                 found.append(
                     self._make(
