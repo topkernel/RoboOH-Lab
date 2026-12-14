@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RoboOH-Lab 仿真视口</title>
+    <style>
+      /* The viewport is the one dark surface in an otherwise light app: it is where the eye
+         should go. The engine fills #viewport with its own canvas. */
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #0f1217;
+      }
+      #viewport {
+        position: fixed;
+        inset: 0;
+      }
+      #viewport canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+      }
+      .robooh-sim-status {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        max-width: min(32rem, 84%);
+        padding: 14px 18px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(17, 20, 26, 0.92);
+        color: #e6e9ef;
+        font: 14px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+        text-align: center;
+      }
+      .robooh-sim-status.is-failed {
+        border-color: rgba(220, 38, 38, 0.6);
+      }
+      .robooh-sim-status.is-failed .robooh-sim-status-text::before {
+        content: "⚠ ";
+      }
+      .robooh-sim-retry {
+        margin-left: 12px;
+        padding: 4px 14px;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      .robooh-sim-retry:focus-visible {
+        outline: 2px solid #7ea2ff;
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="viewport"></div>
+    <script type="module" src="/src/sim-host/main.ts"></script>
+  </body>
+</html>
