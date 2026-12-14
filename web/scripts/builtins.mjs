@@ -5,7 +5,7 @@
 // such an interpreter, or at a command that becomes one, from anywhere:
 //
 //   ROBOOH_PYTHON="uv run --project server python" pnpm sim:builtins
-import { cpSync, readdirSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -40,4 +40,15 @@ rmSync(target, { recursive: true, force: true })
 for (const name of readdirSync(builds)) {
   cpSync(join(builds, name), join(target, name), { recursive: true })
 }
-console.log(`内置场景已写入 web/public/sim：${readdirSync(target).join('、')}`)
+// One small index, so that the bench page can list the scenes with no backend behind it.
+// The introduction's scene comes first; the rest follow by name.
+const listed = readdirSync(target)
+  .filter((name) => existsSync(join(target, name, 'robooh.json')))
+  .map((id) => ({ id, scene: JSON.parse(readFileSync(join(target, id, 'robooh.json'), 'utf8')).scenes[0] }))
+  .sort(
+    (a, b) =>
+      Number(b.scene.category === '入门') - Number(a.scene.category === '入门') || a.id.localeCompare(b.id),
+  )
+  .map(({ id }) => id)
+writeFileSync(join(target, 'index.json'), `${JSON.stringify({ builds: listed }, null, 2)}\n`)
+console.log(`内置场景已写入 web/public/sim：${listed.join('、')}`)
