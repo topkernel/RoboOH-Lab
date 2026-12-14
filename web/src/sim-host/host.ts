@@ -43,6 +43,7 @@ import type {
 import { StatusOverlay } from './overlay'
 import { plugins, random, tap, tracker } from './plugins'
 import { ScriptRunner, scripts, type ScriptArm } from './scripts'
+import { AgentTools, type ToolContext } from './tools'
 import type { Sender, Transport } from './transport'
 
 /** How often the page and the backend are told about the simulation. */
@@ -158,6 +159,13 @@ export class SimHost {
   /** A demonstration the Sim Host performs itself, when the scene has one and it is switched on. */
   private script: ScriptRunner | null = null
   private lastFrameAt = 0
+  /** An agent's tools, for the scene in the viewport. Created once; it reads the scene as it changes. */
+  private readonly tools: AgentTools
+  /** The bodies the scene's policy is shown the position of; an agent is told of them too. */
+  private observedBodies: string[] = []
+  /** The episode's time limit where the scene has one; how the last episode ended. */
+  private episodeLengthS: number | null = null
+  private lastEnd: { episode: number; term: string; steps: number } | null = null
 
   // telemetry
   private frames = 0
@@ -189,11 +197,60 @@ export class SimHost {
     this.status.setRetry(() => {
       if (this.lastLoad) this.handle(this.lastLoad, 'app')
     })
+    this.tools = new AgentTools(this.toolContext())
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('blur', this.releaseAll)
     document.addEventListener('visibilitychange', this.onVisibility)
     requestAnimationFrame(this.loop)
+  }
+
+  /** What an agent's tools see of the scene in the viewport, read as it is used. */
+  private toolContext(): ToolContext {
+    const host = this
+    return {
+      get rua() {
+        return host.meta?.rua ?? null
+      },
+      arm: (command) => this.armTerm(command),
+      limits: (id) => this.commandLimits.get(id) ?? [-Infinity, Infinity],
+      current: (id) => this.base.get(id) ?? this.commandDefaults.get(id) ?? 0,
+      setCommand: (id, value) => this.setCommand(id, value),
+      nextFrame: () =>
+        new Promise<void>((resolve) => {
+          const once = () => {
+            this.frameHooks.delete(once)
+            resolve()
+          }
+          this.frameHooks.add(once)
+        }),
+      episode: () => {
+        const mdp = this.needEngine().getState().mdp
+        return {
+          number: mdp.episode,
+          steps: tracker.steps(),
+          controlDt: this.controlDt,
+          lengthS: this.episodeLengthS,
+          endedBy: mdp.frozenBy?.term ?? null,
+          running: this.engine?.getState().phase === 'running',
+          previous: this.lastEnd,
+        }
+      },
+      objects: () => {
+        // Every arm term reads the same model, so the first one there is will do.
+        const first = Object.values(this.meta?.rua?.arms ?? {}).find((spec) => spec.kind === 'ik')
+        if (!first) return {}
+        const arm = this.armTerm(first.command)
+        return Object.fromEntries(
+          this.observedBodies.flatMap((body) => {
+            const world = arm.body(body)
+            return world ? [[body, world] as const] : []
+          }),
+        )
+      },
+      pause: () => this.needEngine().pause(),
+      capture: async () => blobToDataUrl(await this.needEngine().captureThumbnail({ maxDim: 640, quality: 0.8 })),
+    }
   }
 
   /** What the loaded scene lets a person or an agent do; null before the first load. */
@@ -213,6 +270,23 @@ export class SimHost {
       const withId = { ...response, request_id: message.request_id }
       if (from === 'backend') this.transport.emit(withId)
       else this.transport.emitToPage(withId)
+    }
+    // A tool call may run for seconds, and one runs at a time, on a queue of its own: a ping, a
+    // pause or a load is not kept waiting behind an arm's journey.
+    if (message.type === 'tool_call') {
+      this.tools
+        .submit(message)
+        .then((outcome) =>
+          respond({
+            type: 'tool_result',
+            call_id: message.call_id,
+            session_id: message.session_id,
+            source: 'sim',
+            ...outcome,
+          }),
+        )
+        .catch((error: unknown) => this.report(error, respond))
+      return
     }
     const task = this.queue.then(() => this.dispatch(message, respond))
     this.queue = task.catch(() => undefined)
@@ -310,6 +384,8 @@ export class SimHost {
   }
 
   private async loadScene(message: LoadRequest): Promise<void> {
+    // Whatever an agent had asked of the old scene is not carried into the new one.
+    this.tools.abort()
     const baseUrl = `${(message.base_path ?? `/sim/${message.build_id}/`).replace(/\/+$/, '')}/`
     // Seeded before the load, because the first episode starts inside it.
     random.seed(message.seed ?? Number.NaN)
@@ -343,6 +419,22 @@ export class SimHost {
         })()
       : null
     sceneInput.policy = policyInput
+    // A termination with a time limit gives the episode its budget; the shortest such wins.
+    const limits = Object.values(policyInput?.config.terminations ?? {})
+      .map((term) => Number((term as { episode_length_s?: unknown }).episode_length_s))
+      .filter((seconds) => seconds > 0)
+    this.episodeLengthS = limits.length > 0 ? Math.min(...limits) : null
+    this.lastEnd = null
+    // The bodies whose position the policy observes, through the RoboOH observation term.
+    this.observedBodies = Object.values(policyInput?.config.observations ?? {}).flatMap((section) => {
+      const entries = Array.isArray(section) ? section : ((section as { components?: unknown[] })?.components ?? [])
+      return entries.flatMap((entry) => {
+        const term = entry as { name?: unknown; bodies?: unknown }
+        return term?.name === 'robooh_body_state' && Array.isArray(term.bodies)
+          ? term.bodies.filter((body): body is string => typeof body === 'string')
+          : []
+      })
+    })
 
     const engine = await this.ensureEngine()
     // A new episode begins inside the load, and the tracker counts from where it starts, so
@@ -752,6 +844,7 @@ export class SimHost {
       final_joint_pos: closed.endedBy?.jointPos ?? [],
       policy_id: this.loaded?.info.policy_id ?? null,
     }
+    this.lastEnd = { episode: closed.episode, term: String(ended), steps }
     this.transport.emit(end)
   }
 

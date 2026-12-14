@@ -100,6 +100,25 @@ export function triple(value: unknown, where: string): Vec3 {
   return list as Vec3
 }
 
+/**
+ * Where the x-axis points in the rotation that fixed-axis XYZ Euler angles `[roll, pitch, yaw]`
+ * (in radians, R = Rz(yaw) · Ry(pitch) · Rx(roll)) describe.
+ */
+export function xAxisOf([, pitch, yaw]: Vec3): Vec3 {
+  return [Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch)]
+}
+
+/** The fixed-axis XYZ Euler angles, in radians, of the rotation stored row-major at `offset`. */
+export function eulerXyz(m: Numbers, offset: number): Vec3 {
+  const sinPitch = Math.min(1, Math.max(-1, -at(m, offset + 6)))
+  const pitch = Math.asin(sinPitch)
+  if (Math.abs(sinPitch) < 1 - 1e-9) {
+    return [Math.atan2(at(m, offset + 7), at(m, offset + 8)), pitch, Math.atan2(at(m, offset + 3), at(m, offset))]
+  }
+  // Pointing straight up or down, roll and yaw are one angle too many: the roll is called zero.
+  return [0, pitch, Math.atan2(-at(m, offset + 1), at(m, offset + 4))]
+}
+
 export function multiply(a: number[][], b: number[][]): number[][] {
   const width = b[0]?.length ?? 0
   return a.map((row) =>

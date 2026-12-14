@@ -272,6 +272,16 @@ export class IkCommand {
     return unrotate(this.data.xmat, 9 * this.base, sub(world, vec3(this.data.xpos, 3 * this.base)))
   }
 
+  /** Where a point of the arm's base frame lies in the world. */
+  toWorld(local: Vec3): Vec3 {
+    return add(vec3(this.data.xpos, 3 * this.base), rotate(this.data.xmat, 9 * this.base, local))
+  }
+
+  /** Where a direction of the world points in the arm's base frame. */
+  toLocalDirection(world: Vec3): Vec3 {
+    return unrotate(this.data.xmat, 9 * this.base, world)
+  }
+
   /** The goal as the sliders and the base's pose currently put it, in the world. */
   goal(): Pose {
     const x = this.sliders.get('x')?.value ?? 0
@@ -299,6 +309,18 @@ export class IkCommand {
    */
   actual(): Pose {
     return { point: vec3(this.data.site_xpos, 3 * this.site), axis: column0(this.data.site_xmat, 9 * this.site) }
+  }
+
+  /** The pinch site's rotation in the world, nine row-major numbers. */
+  actualRotation(): number[] {
+    return Array.from({ length: 9 }, (_, k) => at(this.data.site_xmat, 9 * this.site + k))
+  }
+
+  /** The gripper as it is, not as it was told: its opening as a fraction of its travel, 0 closed. */
+  opening(): number {
+    const low = at(this.model.jnt_range, 2 * this.gripper)
+    const span = at(this.model.jnt_range, 2 * this.gripper + 1) - low
+    return span > 0 ? (this.jaw() - low) / span : 0
   }
 
   /** How far the arm is from its goal: the pinch point in metres, the tool direction in radians. */
