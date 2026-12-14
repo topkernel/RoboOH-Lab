@@ -23,6 +23,8 @@ import toolsSource from './tools.ts?raw'
 /** One control step, as the Sim Host has it. */
 export interface LoopView {
   running: boolean
+  /** How the episode ended, where it is held on its last frame; null while it goes on. */
+  heldBy: string | null
   episode: number
   /** Control steps since the episode began. */
   step: number
@@ -208,6 +210,7 @@ export class InternalsPanel {
 function idleLoop(): LoopView {
   return {
     running: false,
+    heldBy: null,
     episode: 0,
     step: 0,
     time: 0,
@@ -283,9 +286,14 @@ function loopSection(read: () => LoopView, updates: Update[]): HTMLElement {
   updates.push(() => {
     const loop = read()
     const pace = loop.realTimeFactor > 0 ? ` · 实时 ×${loop.realTimeFactor.toFixed(2)}` : ''
-    status.textContent = `第 ${loop.episode} 回合 · 第 ${loop.step} 步 · ${loop.time.toFixed(2)} 秒 · ${
-      loop.running ? '运行中' : '已暂停'
-    } · ${Math.round(loop.fps)} fps${pace}`
+    const standing = loop.heldBy
+      ? `回合结束，停在最后一帧 — ${loop.heldBy}（R 键开始下一回合）`
+      : loop.running
+        ? '运行中'
+        : '已暂停'
+    status.textContent = `第 ${loop.episode} 回合 · 第 ${loop.step} 步 · ${loop.time.toFixed(2)} 秒 · ${standing} · ${
+      Math.round(loop.fps)
+    } fps${pace}`
     status.classList.toggle('is-paused', !loop.running)
   })
 

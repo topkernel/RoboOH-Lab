@@ -239,11 +239,13 @@ export class SimHost {
     const info = this.loaded?.info
     const contract = info?.contract ?? {}
     const labels = new Map((info?.terminations ?? []).map((term) => [term.name, term.label]))
+    const frozenBy = state?.mdp.frozenBy?.term
     const loop: LoopView = {
       running: state?.phase === 'running',
+      heldBy: frozenBy ? (labels.get(frozenBy) ?? this.meta?.terminations[frozenBy] ?? frozenBy) : null,
       episode: tracker.current?.episode ?? state?.mdp.episode ?? 0,
-      step: tracker.steps(),
-      time: frame?.time ?? state?.mdp.time ?? 0,
+      step: this.episodeSteps(),
+      time: engine ? this.episodeTime() : 0,
       controlDt: this.controlDt,
       fps: this.fps,
       realTimeFactor: this.realTimeFactor,
@@ -332,7 +334,7 @@ export class SimHost {
           // moment a reset lands, a frame before the tracker is told.
           number: tracker.current?.episode ?? mdp.episode,
           serial: mdp.episode,
-          steps: tracker.steps(),
+          steps: this.episodeSteps(),
           controlDt: this.controlDt,
           lengthS: this.episodeLengthS,
           endedBy: mdp.frozenBy?.term ?? null,
@@ -431,11 +433,11 @@ export class SimHost {
       case 'command':
         return this.setCommand(message.command, message.value)
       case 'play':
-        return engine.play()
+        return this.play()
       case 'pause':
         return engine.pause()
       case 'reset':
-        return engine.reset()
+        return this.nextEpisode()
       case 'push':
         return this.push()
       case 'demo':
@@ -746,8 +748,9 @@ export class SimHost {
     if (enabled && !script) throw new SimHostError('unknown_script', `仿真端没有演示脚本「${spec.script}」`)
     const clock = () => tap.tick * this.controlDt
     this.script = script ? new ScriptRunner(script, this.scriptArms(), clock) : null
-    // Whatever the arm was doing, the task is shown from where an episode starts.
-    if (script) this.needEngine().reset()
+    // Whatever the arm was doing, the task is shown from where an episode starts — and shown
+    // moving, where the episode before was held on its last frame.
+    if (script) this.nextEpisode()
   }
 
   /** The arms a script may move: those the scene's `rua` drives through `robooh_ik`, by name. */
@@ -797,6 +800,12 @@ export class SimHost {
     // "看内部" is the one key that is the page's and no scene's: it works before a scene is loaded.
     if (event.code === 'KeyI' && !this.meta?.controls.some((control) => control.key === 'KeyI')) {
       if (!event.repeat) this.internals.toggle()
+      return
+    }
+    // A new episode by key: the one way to it where the Sim Host stands on its own page.
+    if (event.code === 'KeyR' && !this.meta?.controls.some((control) => control.key === 'KeyR')) {
+      event.preventDefault()
+      if (this.meta && !event.repeat) this.nextEpisode()
       return
     }
     if (!this.meta) return
@@ -906,6 +915,22 @@ export class SimHost {
     return frame.tick > tracker.current.tick ? frame : null
   }
 
+  /**
+   * Control steps the episode has run. A frame is recorded at the pass after the step it
+   * stands for, so while the episode goes on the count is of recorded frames. Held on its
+   * last frame there is no next pass: the engine's own clock counts that last step too,
+   * whose outcome is the frame on screen.
+   */
+  private episodeSteps(): number {
+    const mdp = this.needEngine().getState().mdp
+    return mdp.frozenBy && this.controlDt > 0 ? Math.round(mdp.time / this.controlDt) : tracker.steps()
+  }
+
+  /** The episode's clock: its steps times what a step takes, from the same count. */
+  private episodeTime(): number {
+    return this.episodeSteps() * this.controlDt
+  }
+
   private emitState(): void {
     const state = this.needEngine().getState()
     const frame = this.episodeFrame()
@@ -914,8 +939,8 @@ export class SimHost {
       loading: state.loading,
       policy_id: this.loaded?.info.policy_id ?? null,
       episode: tracker.current?.episode ?? state.mdp.episode,
-      episode_time: frame?.time ?? state.mdp.time,
-      episode_steps: tracker.steps(),
+      episode_time: this.episodeTime(),
+      episode_steps: this.episodeSteps(),
       joint_pos: frame?.jointPos ?? [],
       joint_vel: frame?.jointVel ?? [],
       command: { ...state.commandValues },
@@ -923,18 +948,53 @@ export class SimHost {
       fps: Math.round(this.fps),
       real_time_factor: Math.round(this.realTimeFactor * 100) / 100,
       active_terminations: state.mdp.terminations.filter((term) => term.active).map((term) => term.name),
+      frozen_by: state.mdp.frozenBy?.term ?? null,
     }
     this.transport.emit({ type: 'state', ...payload })
   }
 
   // ── episodes ──────────────────────────────────────────────────────────────────────────
 
+  /** Resumes the simulation — or, where an episode is held on its last frame, starts the next. */
+  private play(): void {
+    const engine = this.needEngine()
+    if (engine.getState().mdp.frozenBy) this.nextEpisode()
+    else engine.play()
+  }
+
+  /**
+   * A new episode from where its reset puts things. An episode held on its last frame is left
+   * only by this, and plays on: the engine alone would let an ended episode run past its end
+   * on `play`, and a reset by itself leaves the simulation stopped.
+   */
+  private nextEpisode(): void {
+    const engine = this.needEngine()
+    const held = engine.getState().mdp.frozenBy !== null
+    engine.reset()
+    if (held) engine.play()
+  }
+
   /**
    * The engine's episode counter moves on every reset. It is the end of an episode only
    * when a termination fired; a person pressing "reset", or a policy switch, is not.
+   *
+   * A scene's terminations hold the episode on its last frame (the bundles set every one to
+   * `on_fire: freeze`), so an episode ends twice as far as this can see: when it is held, and
+   * when the reset that follows closes it. It is reported the first time, while what it ended
+   * on is still there to be looked at.
    */
   private watchEpisodes(): void {
     const mdp = this.needEngine().getState().mdp
+    const current = tracker.current
+    if (mdp.frozenBy && current && !this.reportedEnds.has(current.episode)) {
+      this.reportedEnds.add(current.episode)
+      this.reportEnd(
+        current.episode,
+        mdp.frozenBy.term,
+        this.episodeSteps(),
+        this.episodeFrame()?.jointPos ?? [],
+      )
+    }
     if (mdp.episode === this.lastMdpEpisode) {
       this.lastEpisodeTime = mdp.time
       return
@@ -958,22 +1018,25 @@ export class SimHost {
     const byLog = [...fresh].reverse().find(isAnEnding)
     const ended = byLog?.name ?? closed?.endedBy?.term ?? null
     if (!closed || !ended || this.reportedEnds.has(closed.episode)) return
-    this.reportedEnds.add(closed.episode)
-
     const steps =
       closed.endTick > closed.startTick ? closed.endTick - closed.startTick : Math.round(episodeTime / this.controlDt)
+    this.reportEnd(closed.episode, ended, steps, closed.endedBy?.jointPos ?? [])
+  }
+
+  /** Tells the page an episode is over, how, and after how long; the tools read the same. */
+  private reportEnd(episode: number, ended: string, steps: number, finalJointPos: number[]): void {
     const end: FromHost = {
       type: 'episode_end',
-      episode: closed.episode,
+      episode,
       steps,
       duration_s: steps * this.controlDt,
       terminated_by: ended,
       label: this.meta?.terminations[ended] ?? ended,
       survived: false,
-      final_joint_pos: closed.endedBy?.jointPos ?? [],
+      final_joint_pos: finalJointPos,
       policy_id: this.loaded?.info.policy_id ?? null,
     }
-    this.lastEnd = { episode: closed.episode, term: String(ended), steps }
+    this.lastEnd = { episode, term: ended, steps }
     this.transport.emit(end)
   }
 

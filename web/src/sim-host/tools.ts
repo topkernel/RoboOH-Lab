@@ -241,14 +241,17 @@ export class AgentTools {
     // on, the arms and objects cannot be brought back: they are the next episode's, and said so.
     const after = this.context.episode()
     const previous = after.previous
+    // Where the scene holds the episode on its last frame, the engine still says what ended
+    // it and how far it had run; where it has reset already, only the Sim Host's report does.
+    const held = after.endedBy !== null
     const state: Records =
       outcome.feedback.stop_reason === 'native_end'
         ? {
             ...this.state(),
             episode: episode.number,
             ended: true,
-            terminated_by: previous?.term ?? null,
-            native_steps: previous?.steps ?? 0,
+            terminated_by: after.endedBy ?? previous?.term ?? null,
+            native_steps: held ? after.steps : (previous?.steps ?? 0),
             ...(previous?.episode === episode.number && after.serial !== episode.serial
               ? { next_episode_started: Math.max(after.number, episode.number + 1) }
               : {}),

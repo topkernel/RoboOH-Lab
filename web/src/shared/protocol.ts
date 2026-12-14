@@ -105,6 +105,11 @@ export interface SimState {
   real_time_factor: number
   /** Which terminations hold right now. */
   active_terminations: string[]
+  /**
+   * The termination that ended this episode, which stays on its last frame until a reset;
+   * null while the episode goes on.
+   */
+  frozen_by: string | null
 }
 
 export interface EpisodeResult {

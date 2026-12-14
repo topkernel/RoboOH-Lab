@@ -146,6 +146,9 @@ export function SimBench() {
     setEntries([])
     client.send({ type: 'reset' })
     await new Promise((done) => setTimeout(done, 400))
+    // A plan needs the simulation running; a person may have left it paused.
+    if (client.state?.phase === 'paused') client.send({ type: 'play' })
+    await new Promise((done) => setTimeout(done, 200))
     try {
       await plan.run({
         call: async (name, args) => {
@@ -176,6 +179,9 @@ export function SimBench() {
   }
 
   const ended = client.lastEnd
+  // The episode on screen has ended and is held on its last frame until the next one is asked for.
+  const held = state?.frozen_by ?? null
+  const heldLabel = held ? (scene?.terminations[held] ?? held) : ''
   const internals = client.internalsOpen
   const policy = scene?.policies ?? []
 
@@ -222,15 +228,27 @@ export function SimBench() {
 
       <main className="bench-stage">
         <div className="bench-viewport" ref={viewport.ref}>
-          {!client.typed && features.includes('keyboard') && (
-            <div className="bench-hint">点击画面，然后用键盘操作</div>
+          {held ? (
+            <div className="bench-end">
+              <strong>
+                {finished(held) ? '任务完成' : '回合结束'} — {heldLabel}
+              </strong>
+              <span>画面停在最后一帧：打开「看内部」能看个究竟，准备好了就点「下一回合」。</span>
+            </div>
+          ) : (
+            !client.typed &&
+            features.includes('keyboard') && <div className="bench-hint">点击画面，然后用键盘操作</div>
           )}
         </div>
         <div className="bench-bar">
           <button type="button" disabled={!loaded} onClick={() => client.send({ type: 'reset' })}>
             ↺ 重置
           </button>
-          {state?.phase === 'paused' ? (
+          {held ? (
+            <button type="button" className="is-next" onClick={() => client.send({ type: 'reset' })}>
+              ▶ 下一回合
+            </button>
+          ) : state?.phase === 'paused' ? (
             <button type="button" disabled={!loaded} onClick={() => client.send({ type: 'play' })}>
               ▷ 继续
             </button>
@@ -306,10 +324,15 @@ export function SimBench() {
         <p className="bench-status">
           {state
             ? `第 ${state.episode} 回合 · 第 ${state.episode_steps} 步 · ${state.episode_time.toFixed(2)} 秒 · ${
-                state.phase === 'running' ? '运行中' : '已暂停'
+                held
+                  ? `停在最后一帧 — ${heldLabel}`
+                  : state.phase === 'running'
+                    ? '运行中'
+                    : '已暂停'
               } · ${state.fps} fps · 实时 ×${state.real_time_factor.toFixed(2)}`
             : '还没有加载场景'}
           {ended &&
+            !held &&
             `　上一回合：${finished(ended.terminated_by) ? '任务完成' : '回合结束'} — ${
               ended.label ?? ended.terminated_by ?? ''
             }（${ended.duration_s.toFixed(1)} 秒）`}
