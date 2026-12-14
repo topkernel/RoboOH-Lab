@@ -30,8 +30,10 @@ import type {
 import type { ControlBinding, PolicyRole, SceneMeta, TaskDemo } from '../shared/scene'
 import { armPlugins } from './arms'
 import { fetchJson, loadEngine, loadManifestReader } from './engine'
+import { InternalsPanel, type InternalsView, type LoopView, type SceneFile } from './internals'
 import { ikPlugin, ikTerms, type IkCommand } from './ik'
 import type {
+  Bytes,
   ByteSource,
   Catalog,
   EnginePlugins,
@@ -43,6 +45,7 @@ import type {
 import { StatusOverlay } from './overlay'
 import { plugins, random, tap, tracker } from './plugins'
 import { ScriptRunner, scripts, type ScriptArm } from './scripts'
+import { readMjz } from './mjz'
 import { AgentTools, type ToolContext } from './tools'
 import type { Sender, Transport } from './transport'
 
@@ -102,6 +105,11 @@ const isTaskDemo = (demo: SceneMeta['demo'] | undefined): demo is TaskDemo => !!
 
 export function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** The strings under `value`, where it is a list of them. */
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
 }
 
 /** Whether anything under `value` is a term entry named `name`. */
@@ -187,6 +195,11 @@ export class SimHost {
   readonly frameHooks = new Set<(now: number) => void>()
   private queue: Promise<unknown> = Promise.resolve()
   private readonly status: StatusOverlay
+  /** "看内部": the panel over the viewport. It reads the scene as it stands, never a copy of it. */
+  private readonly internals: InternalsPanel
+  /** The scene's model as it was handed to the engine, to be read again for the panel. */
+  private model: Bytes | null = null
+  private sceneFiles: Promise<SceneFile[]> | null = null
 
   constructor(
     private readonly viewport: HTMLElement,
@@ -198,11 +211,92 @@ export class SimHost {
       if (this.lastLoad) this.handle(this.lastLoad, 'app')
     })
     this.tools = new AgentTools(this.toolContext())
+    this.internals = new InternalsPanel(viewport, () => this.internalsView(), () => this.readSceneFiles())
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('blur', this.releaseAll)
     document.addEventListener('visibilitychange', this.onVisibility)
     requestAnimationFrame(this.loop)
+  }
+
+  /** "看内部" opened or closed from outside, as the address parameters may ask. */
+  showInternals(open: boolean): void {
+    if (open) this.internals.show()
+    else this.internals.hide()
+  }
+
+  /** What the internals panel shows, read as the scene stands now. */
+  private internalsView(): InternalsView {
+    const engine = this.engine
+    const state = engine?.getState()
+    const frame = tap.latest
+    const info = this.loaded?.info
+    const contract = info?.contract ?? {}
+    const labels = new Map((info?.terminations ?? []).map((term) => [term.name, term.label]))
+    const loop: LoopView = {
+      running: state?.phase === 'running',
+      episode: tracker.current?.episode ?? state?.mdp.episode ?? 0,
+      step: tracker.steps(),
+      time: frame?.time ?? state?.mdp.time ?? 0,
+      controlDt: this.controlDt,
+      fps: this.fps,
+      realTimeFactor: this.realTimeFactor,
+      policy: info?.policy_role === 'policy' ? (info.policy_name ?? info.policy_id) : null,
+      // The whole observation: the joint-state term's part, then what the terms after it gave.
+      obs: { names: stringList(contract.obs_order), values: frame ? [...frame.obs, ...tap.rest] : [] },
+      action: { names: this.meta?.record?.action_names ?? [], values: frame?.action ?? [] },
+      commands: engine && state ? this.commandInfos(state) : [],
+      terminations: (state?.mdp.terminations ?? []).map((term) => ({
+        name: term.name,
+        label: labels.get(term.name) ?? this.meta?.terminations[term.name] ?? term.name,
+        active: term.active,
+        timeOut: term.timeOut,
+      })),
+    }
+    const meta = this.meta
+    return {
+      scene:
+        meta && info
+          ? {
+              key: info.scene_key,
+              id: meta.id,
+              name: meta.name,
+              description: meta.description,
+              robot: meta.robot,
+              policy: {
+                id: info.policy_id,
+                name: info.policy_name,
+                role: info.policy_role,
+                action: typeof contract.action === 'string' ? contract.action : '',
+              },
+              simplifications: meta.simplifications,
+              reset: meta.reset,
+            }
+          : null,
+      loop,
+      arms: Object.entries(meta?.rua?.arms ?? {}).flatMap(([name, spec]) =>
+        spec.kind === 'ik'
+          ? [{ name, arm: this.armTerm(spec.command).snapshot(), gripper: spec.gripper ?? null }]
+          : [],
+      ),
+    }
+  }
+
+  /** The scene's own files: the definition it was generated from, and the model in its archive. */
+  private readSceneFiles(): Promise<SceneFile[]> {
+    if (!this.sceneFiles) {
+      const model = this.model
+      this.sceneFiles = (async () => {
+        if (!model) return []
+        const bytes = typeof model === 'function' ? await model() : model
+        const files: SceneFile[] = [
+          { name: '场景的定义（robooh.json 里这个场景的部分）', text: JSON.stringify(this.meta, null, 2) },
+        ]
+        for (const [name, text] of Object.entries(await readMjz(bytes))) files.push({ name, text })
+        return files
+      })()
+    }
+    return this.sceneFiles
   }
 
   /** What an agent's tools see of the scene in the viewport, read as it is used. */
@@ -419,6 +513,10 @@ export class SimHost {
         })()
       : null
     sceneInput.policy = policyInput
+    // The panel shows the files of the scene that is being loaded, not of the one before.
+    this.model = sceneInput.model
+    this.sceneFiles = null
+    this.internals.sceneChanged()
     // A termination with a time limit gives the episode its budget; the shortest such wins.
     const limits = Object.values(policyInput?.config.terminations ?? {})
       .map((term) => Number((term as { episode_length_s?: unknown }).episode_length_s))
@@ -683,7 +781,13 @@ export class SimHost {
   // ── keyboard ──────────────────────────────────────────────────────────────────────────
 
   private onKeyDown = (event: KeyboardEvent): void => {
-    if (event.metaKey || event.ctrlKey || event.altKey || !this.meta) return
+    if (event.metaKey || event.ctrlKey || event.altKey) return
+    // "看内部" is the one key that is the page's and no scene's: it works before a scene is loaded.
+    if (event.code === 'KeyI' && !this.meta?.controls.some((control) => control.key === 'KeyI')) {
+      if (!event.repeat) this.internals.toggle()
+      return
+    }
+    if (!this.meta) return
     const binding = this.meta.controls.find((control) => control.key === event.code)
     if (!binding) return
     event.preventDefault()
@@ -737,6 +841,7 @@ export class SimHost {
       this.fpsAt = now
     }
     for (const hook of this.frameHooks) hook(now)
+    this.internals.tick(now)
     const elapsed = Math.min(100, now - this.lastFrameAt) / 1000
     this.lastFrameAt = now
     if (!this.engine || this.loading) return

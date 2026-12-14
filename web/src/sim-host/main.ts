@@ -7,7 +7,8 @@
  *     sim-host.html?build=builtin_cartpole&policy=balance&seed=7
  *
  * With `demo=1` the scene's own demonstration starts as soon as it has loaded. The scene runs
- * its default policy unless `policy=` names another one, or asks for `none`.
+ * its default policy unless `policy=` names another one, or asks for `none`. With `internals=1`
+ * the panel that shows what goes on under the viewport starts open (the key `I` toggles it).
  */
 
 import { fetchJson } from './engine'
@@ -70,4 +71,5 @@ if (build) {
   )
   // Messages are handled in order, so this waits for the load.
   if (params.get('demo') === '1') host.handle({ type: 'demo', enabled: true }, 'app')
+  if (params.get('internals') === '1') host.showInternals(true)
 }

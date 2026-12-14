@@ -58,6 +58,242 @@
         outline: 2px solid #7ea2ff;
         outline-offset: 2px;
       }
+
+      /* "看内部": a drawer over the right of the viewport, dark like it, since it is part of it.
+         Numbers are set in a monospace face and tabular, so that they change in place. */
+      .robooh-internals-toggle {
+        position: absolute;
+        left: 12px;
+        top: 12px;
+        padding: 6px 14px;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        border-radius: 999px;
+        background: rgba(17, 20, 26, 0.86);
+        color: #e6e9ef;
+        font: 13px/1.2 system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+        cursor: pointer;
+      }
+      .robooh-internals-toggle:hover,
+      .robooh-internals-toggle.is-open {
+        border-color: #7ea2ff;
+      }
+      .robooh-internals-toggle:focus-visible,
+      .robooh-internals-close:focus-visible {
+        outline: 2px solid #7ea2ff;
+        outline-offset: 2px;
+      }
+      .robooh-internals {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        display: flex;
+        flex-direction: column;
+        width: min(480px, 94vw);
+        border-left: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(15, 18, 23, 0.97);
+        color: #e6e9ef;
+        font: 13px/1.55 system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      }
+      .robooh-internals[hidden] {
+        display: none;
+      }
+      .robooh-internals-head {
+        position: relative;
+        padding: 14px 18px 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .robooh-internals-head strong {
+        font-size: 15px;
+      }
+      .robooh-internals-lead {
+        margin: 4px 72px 0 0;
+        color: #a7b0bf;
+        font-size: 12.5px;
+      }
+      .robooh-internals-close {
+        position: absolute;
+        right: 14px;
+        top: 13px;
+        padding: 3px 12px;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      .robooh-internals-body {
+        flex: 1;
+        min-height: 0;
+        padding: 4px 0 28px;
+        overflow-x: hidden;
+        overflow-y: auto;
+      }
+      .robooh-internals-section {
+        padding: 10px 18px 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .robooh-internals-section > summary {
+        font-weight: 600;
+        font-size: 13.5px;
+        cursor: pointer;
+      }
+      .robooh-internals-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+        margin: 10px 0 6px;
+      }
+      .robooh-internals-strip i {
+        color: #7a8494;
+        font-style: normal;
+      }
+      .robooh-internals-node {
+        padding: 3px 10px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 6px;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .robooh-internals-node.is-on {
+        border-color: #f59e0b;
+        color: #fcd34d;
+      }
+      .robooh-internals-status {
+        margin: 4px 0 0;
+        color: #a7b0bf;
+        font-variant-numeric: tabular-nums;
+      }
+      .robooh-internals-status.is-paused {
+        color: #fcd34d;
+      }
+      .robooh-internals-block {
+        margin-top: 12px;
+      }
+      .robooh-internals-label {
+        margin: 0 0 4px;
+        color: #a7b0bf;
+        font-size: 12px;
+      }
+      .robooh-internals-fact {
+        margin: 2px 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .robooh-internals-fact > .robooh-internals-label {
+        display: inline-block;
+        min-width: 3.5em;
+        margin: 0;
+      }
+      .robooh-internals-short {
+        margin: 8px 0;
+        padding: 8px 10px;
+        border-left: 3px solid #f59e0b;
+        border-radius: 4px;
+        background: rgba(245, 158, 11, 0.08);
+      }
+      .robooh-internals-short[hidden] {
+        display: none;
+      }
+      .robooh-internals-note {
+        display: block;
+        margin-top: 4px;
+        color: #a7b0bf;
+        font-size: 12px;
+      }
+      .robooh-internals-empty {
+        margin: 6px 0 0;
+        color: #a7b0bf;
+      }
+      .robooh-internals-empty.is-failed {
+        color: #fca5a5;
+      }
+      .robooh-internals-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12.5px;
+      }
+      .robooh-internals-table th {
+        padding: 2px 10px 2px 0;
+        color: #a7b0bf;
+        font-size: 12px;
+        font-weight: 500;
+        text-align: left;
+      }
+      .robooh-internals-table td {
+        padding: 1px 10px 1px 0;
+        font-variant-numeric: tabular-nums;
+        vertical-align: middle;
+        white-space: nowrap;
+      }
+      .robooh-internals-num,
+      .robooh-internals-bar-limits {
+        color: #a7b0bf;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11.5px;
+      }
+      .robooh-internals .is-on {
+        color: #6ee7b7;
+      }
+      .robooh-internals .is-limit {
+        color: #fca5a5;
+        font-weight: 600;
+      }
+      .robooh-internals-bar {
+        position: relative;
+        display: inline-block;
+        width: 64px;
+        height: 6px;
+        margin-right: 8px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.14);
+        vertical-align: middle;
+      }
+      .robooh-internals-bar i {
+        position: absolute;
+        top: -3px;
+        width: 3px;
+        height: 12px;
+        margin-left: -1.5px;
+        border-radius: 2px;
+        background: #7ea2ff;
+      }
+      .robooh-internals-facts {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 2px 12px;
+        margin: 10px 0 0;
+      }
+      .robooh-internals-facts dt {
+        color: #a7b0bf;
+      }
+      .robooh-internals-facts dd {
+        margin: 0;
+      }
+      .robooh-internals-list {
+        margin: 4px 0 0;
+        padding-left: 18px;
+        color: #d3d9e3;
+      }
+      .robooh-internals-file {
+        margin: 6px 0;
+      }
+      .robooh-internals-file > summary {
+        color: #c9d1de;
+        cursor: pointer;
+      }
+      .robooh-internals-code {
+        max-height: 420px;
+        margin: 6px 0 0;
+        padding: 8px 10px;
+        overflow: auto;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.05);
+        color: #d3d9e3;
+        font: 11.5px/1.5 ui-monospace, Menlo, Consolas, monospace;
+        white-space: pre;
+      }
     </style>
   </head>
   <body>

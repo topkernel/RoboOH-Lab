@@ -60,6 +60,26 @@ export interface Pose {
   axis: Vec3
 }
 
+/** The arm as it stands, read out in plain numbers for the internals panel. */
+export interface ArmSnapshot {
+  joints: string[]
+  /** The joint positions the solver has reached, which are what the servos are told to hold. */
+  target: number[]
+  /** Where the joints actually are. */
+  actual: number[]
+  low: number[]
+  high: number[]
+  /** What the four inputs are set to, in the base frame: x, y, z in metres, the pitch in degrees. */
+  command: number[]
+  goal: Pose
+  pose: Pose
+  /** The pinch point's distance from its goal in metres, the tool direction's in radians. */
+  error: { point: number; axis: number }
+  /** The gripper's opening as a fraction of its travel, 0 closed. */
+  opening: number
+  held: string | null
+}
+
 const DEG = Math.PI / 180
 
 const AXES = ['x', 'y', 'z', 'pitch'] as const
@@ -120,6 +140,7 @@ export class IkCommand {
   private readonly closedBelow: number
   private readonly openAbove: number
   private readonly outputs: Float32Array
+  private readonly names: string[]
   /** The joints the solver has reached, as distinct from where the servos have taken the arm. */
   private q: number[]
   private point: Vec3
@@ -160,6 +181,7 @@ export class IkCommand {
     this.closedBelow = config.gripper_closed_below === undefined ? CLOSED_BELOW : Number(config.gripper_closed_below)
     this.openAbove = config.gripper_open_above === undefined ? OPEN_ABOVE : Number(config.gripper_open_above)
     this.home = Array.isArray(config.home) ? config.home.map(Number) : [0, 0, 0, 90]
+    this.names = joints
     this.outputs = new Float32Array(joints.length)
     this.q = this.addresses.map((address) => this.data.qpos[address] ?? 0)
     this.point = this.pose(this.q).point
@@ -309,6 +331,23 @@ export class IkCommand {
    */
   actual(): Pose {
     return { point: vec3(this.data.site_xpos, 3 * this.site), axis: column0(this.data.site_xmat, 9 * this.site) }
+  }
+
+  /** Everything the internals panel shows of this arm, read as it is now. */
+  snapshot(): ArmSnapshot {
+    return {
+      joints: this.names,
+      target: Array.from(this.outputs),
+      actual: this.addresses.map((address) => this.data.qpos[address] ?? 0),
+      low: this.low,
+      high: this.high,
+      command: AXES.map((axis) => this.sliders.get(axis)?.value ?? 0),
+      goal: this.goal(),
+      pose: this.actual(),
+      error: this.error(),
+      opening: this.opening(),
+      held: this.holding,
+    }
   }
 
   /** The pinch site's rotation in the world, nine row-major numbers. */
