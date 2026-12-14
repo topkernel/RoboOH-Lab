@@ -47,7 +47,8 @@ const transport = createTransport({
     }
   },
 })
-const host = new SimHost(viewport, transport, await engineVersion())
+// Embedded, the page offers "看内部" its own way and keeps the viewport's corner.
+const host = new SimHost(viewport, transport, await engineVersion(), { internalsButton: alone })
 transport.onMessage = (message, from) => host.handle(message, from)
 transport.onBackendChange = (connected) => {
   if (connected) host.register()

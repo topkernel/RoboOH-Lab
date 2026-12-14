@@ -124,6 +124,14 @@ export class InternalsPanel {
     viewport.append(this.button, this.drawer)
   }
 
+  /**
+   * Leaves the panel without its button over the viewport: a page that embeds the Sim Host
+   * offers the panel its own way, and keeps that corner for its own. The key still works.
+   */
+  hideButton(): void {
+    this.button.hidden = true
+  }
+
   get isOpen(): boolean {
     return this.open
   }

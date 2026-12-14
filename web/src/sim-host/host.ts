@@ -206,6 +206,7 @@ export class SimHost {
     private readonly viewport: HTMLElement,
     private readonly transport: Transport,
     private readonly engineVersion: string,
+    options: { internalsButton?: boolean } = {},
   ) {
     this.status = new StatusOverlay(viewport)
     this.status.setRetry(() => {
@@ -218,6 +219,7 @@ export class SimHost {
       () => this.readSceneFiles(),
       (open) => this.transport.emitToPage({ type: 'internals', open }),
     )
+    if (options.internalsButton === false) this.internals.hideButton()
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('blur', this.releaseAll)
