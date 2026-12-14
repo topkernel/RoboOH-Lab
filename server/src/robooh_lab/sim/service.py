@@ -7,11 +7,23 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from ..process import env_with, run_capture
 from ..settings import Settings
-from ..store import read_json
+from ..store import atomic_write_text, read_json
 from . import builtin
 from .builder import document_summary, read_manifest, write_manifest_bundle, zip_files
 from .models import RoboohBuild, SceneMeta
+from .task_build import (
+    BUILD_ENV,
+    BUILD_TIMEOUT_S,
+    TaskBuild,
+    TaskImport,
+    bundle_metadata,
+    ensure_overlay,
+    finish_bundle,
+    stage_argv,
+    tail_of,
+)
 
 BUILD_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -93,6 +105,60 @@ class SimService:
     def build_dir(self, build_id: str) -> Path:
         self.get(build_id)
         return self.builds_dir / build_id
+
+    @property
+    def overlay_dir(self) -> Path:
+        """Where mjswan is kept for builds, outside every environment the user owns."""
+        return self.settings.data_dir / "toolchains" / "mjswan-py"
+
+    # -- built from a task -----------------------------------------------------------------------
+    async def import_task(self, request: TaskImport) -> RoboohBuild:
+        """Build a bundle from an RL task with mjswan's Builder (see task_build.py), replacing
+        whatever build carries that id.
+
+        Built into `<id>.tmp` and swapped in once it is whole and described, so a build that
+        fails leaves no half of a bundle behind, and the one that was there keeps being served.
+        The script and its spec stay in `<id>.build`: the record of what exactly ran.
+        """
+        if not BUILD_ID.match(request.build_id):
+            raise SimError("invalid_build_id", "非法的场景包 ID")
+        if request.python is None:
+            raise SimError("no_python", "没有指明任务所在环境的 python")
+        if request.policy is not None and not request.policy.is_file():
+            raise SimError("policy_not_found", f"找不到策略文件：{request.policy}")
+        if request.repo is not None and not request.repo.is_dir():
+            raise SimError("task_repo_not_found", f"找不到任务仓库：{request.repo}")
+        target = self.builds_dir / request.build_id
+        staging = target.with_name(target.name + ".tmp")
+        shutil.rmtree(staging, ignore_errors=True)
+        staging.mkdir(parents=True)
+        overlay = await ensure_overlay(self.overlay_dir, request.python)
+        spec = TaskBuild(
+            task=request.task,
+            repo=request.repo,
+            policy=request.policy,
+            project=request.project,
+            base_path=self.url_for(request.build_id),
+        ).spec(output=staging, overlay=overlay)
+        argv = stage_argv(request.python, target.with_name(target.name + ".build"), spec)
+        result = await run_capture(
+            argv, timeout=BUILD_TIMEOUT_S, cwd=request.repo, env=env_with(None, BUILD_ENV)
+        )
+        document = finish_bundle(staging) if result.returncode == 0 else {}
+        if not document:
+            shutil.rmtree(staging, ignore_errors=True)
+            why = "超时" if result.timed_out else result.error or tail_of(result.stderr or result.stdout)
+            raise SimError(
+                "task_build_failed",
+                f"mjswan 没能从任务「{request.task}」构建场景包：{why}",
+                500,
+            )
+        build = bundle_metadata(document, request)
+        atomic_write_text(staging / "robooh.json", build.model_dump_json(indent=2))
+        shutil.rmtree(target, ignore_errors=True)
+        staging.replace(target)
+        self.refresh()
+        return build
 
     def url_for(self, build_id: str) -> str:
         return f"/sim/{build_id}/"

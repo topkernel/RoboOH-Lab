@@ -129,8 +129,18 @@ class RlTrainConfig(BaseModel):
 
 class SimBuildConfig(BaseModel):
     checkpoint_id: str = Field(min_length=1)
-    task: str | None = Field(default=None, description="mjlab 任务 ID；留空则取检查点所属作业的任务")
+    task: str | None = Field(default=None, description="任务 ID；留空则取检查点所属作业的任务")
+    #: An mjrl-lab checkout whose `tasks.registry` knows the task; None for mjlab's own registry.
+    repo: str | None = Field(
+        default=None, description="任务所在仓库的根目录（mjrl-lab）；留空则任务来自 mjlab 自己的登记表"
+    )
+    #: Where the scene sits in the course and in the field, as a bundle's `classification`;
+    #: None puts it under reinforcement learning and the task's robot.
+    classification: dict[str, Any] | None = None
     project_name: str = "RoboOH-Lab"
+    #: The environment the build runs in: the one that knows the task. A checkpoint trained in
+    #: mjrl-lab is built there, with `repo` naming its checkout.
+    toolchain: str = Field(default="mjswan", pattern=r"^[a-z][a-z0-9_-]{0,31}$")
 
 
 class DatasetExportConfig(BaseModel):

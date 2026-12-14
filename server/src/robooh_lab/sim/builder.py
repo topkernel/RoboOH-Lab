@@ -18,6 +18,7 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -119,8 +120,18 @@ def hold_on_termination(scene: dict[str, Any]) -> None:
     """
     terms = scene.setdefault("term_defaults", {}).setdefault("terminations", {})
     for mdp in scene.get("mdps", []):
-        for name in mdp.get("terminations", {}):
+        for name in _termination_names(mdp):
             terms.setdefault(name, {"on_fire": "freeze"})
+
+
+def _termination_names(mdp: dict[str, Any]) -> Iterator[str]:
+    """A scene's terminations by name. A bundle the Builder writes fuses them into one graph
+    under `__fused__`, with a lane per term; it is the lanes that are held."""
+    for name, term in mdp.get("terminations", {}).items():
+        if name == "__fused__":
+            yield from (lane["name"] for lane in term.get("lanes", []) if lane.get("name"))
+        else:
+            yield name
 
 
 def hold_document(path: Path) -> bool:
