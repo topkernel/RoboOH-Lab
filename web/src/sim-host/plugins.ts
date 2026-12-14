@@ -59,6 +59,7 @@ export interface MjData {
   xpos: Indexable
   xmat: Indexable
   site_xpos: Indexable
+  site_xmat: Indexable
   eq_active: Indexable
 }
 
