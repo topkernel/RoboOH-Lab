@@ -5,6 +5,8 @@
  * scene from the URL, which is also how a scene can be looked at without the app:
  *
  *     sim-host.html?build=builtin_cartpole&policy=balance&seed=7
+ *
+ * With `demo=1` the scene's own demonstration starts as soon as it has loaded.
  */
 
 import { fetchJson } from './engine'
@@ -27,7 +29,22 @@ async function engineVersion(): Promise<string> {
 
 // The link is opened first so a backend that is already up is found without delay; anything
 // that arrives before the handlers exist is kept by the transport and handed over below.
-const transport = createTransport({ log: (...args) => console.debug(...args) })
+// Opened on its own, there is no page to show what the viewport reports, so it goes to the
+// console instead: what happens at the usual level, and the telemetry once a second at the
+// level the console keeps out of sight (show "Verbose" to see it).
+const alone = window.parent === window && !window.opener
+let telemetryAt = -Infinity
+const transport = createTransport({
+  log: (...args) => console.debug(...args),
+  mirror: (message) => {
+    if (!alone) return
+    if (message.type !== 'state') console.info('[仿真视口]', message)
+    else if (performance.now() - telemetryAt >= 1000) {
+      telemetryAt = performance.now()
+      console.debug('[仿真视口]', message)
+    }
+  },
+})
 const host = new SimHost(viewport, transport, await engineVersion())
 transport.onMessage = (message, from) => host.handle(message, from)
 transport.onBackendChange = (connected) => {
@@ -50,4 +67,6 @@ if (build) {
     },
     'app',
   )
+  // Messages are handled in order, so this waits for the load.
+  if (params.get('demo') === '1') host.handle({ type: 'demo', enabled: true }, 'app')
 }

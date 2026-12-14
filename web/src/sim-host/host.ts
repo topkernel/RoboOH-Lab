@@ -13,7 +13,7 @@
  *  - "Let go" and "pause" are different things. Releasing a key sends the command's default
  *    and physics goes on; only `pause` freezes the simulation.
  *  - An episode starts from where its reset put things. What the keys had moved an arm to is
- *    forgotten at a reset, as the engine forgets every command.
+ *    forgotten at a reset, as the engine forgets every command; a demonstration starts over.
  *  - Keys count only while the viewport has focus. Losing focus (or the tab being hidden)
  *    releases every key.
  */
@@ -27,10 +27,10 @@ import type {
   ToHost,
   WsToHost,
 } from '../shared/protocol'
-import type { ControlBinding, PolicyRole, SceneMeta } from '../shared/scene'
+import type { ControlBinding, PolicyRole, SceneMeta, TaskDemo } from '../shared/scene'
 import { armPlugins } from './arms'
 import { fetchJson, loadEngine, loadManifestReader } from './engine'
-import { ikPlugin } from './ik'
+import { ikPlugin, ikTerms, type IkCommand } from './ik'
 import type {
   ByteSource,
   Catalog,
@@ -42,6 +42,7 @@ import type {
 } from './mjswanTypes'
 import { StatusOverlay } from './overlay'
 import { plugins, random, tap, tracker } from './plugins'
+import { ScriptRunner, scripts, type ScriptArm } from './scripts'
 import type { Sender, Transport } from './transport'
 
 /** How often the page and the backend are told about the simulation. */
@@ -95,6 +96,8 @@ const allPlugins: EnginePlugins = {
   events: { ...plugins.events, ...armPlugins.events },
   commands: { ...ikPlugin.commands },
 }
+
+const isTaskDemo = (demo: SceneMeta['demo'] | undefined): demo is TaskDemo => !!demo && 'script' in demo
 
 export function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -152,6 +155,8 @@ export class SimHost {
   private pushSign: 1 | -1 = -1
   /** A demonstration that steps one command input through values. */
   private demo: { nextAt: number; index: number } | null = null
+  /** A demonstration the Sim Host performs itself, when the scene has one and it is switched on. */
+  private script: ScriptRunner | null = null
   private lastFrameAt = 0
 
   // telemetry
@@ -370,6 +375,7 @@ export class SimHost {
     this.held.clear()
     this.pulse = null
     this.demo = null
+    this.script = null
     this.keyed.clear()
     for (const control of sceneMeta?.controls ?? []) {
       if (control.jog || control.toggle) this.keyed.add(control.command)
@@ -522,13 +528,58 @@ export class SimHost {
   private setDemo(enabled: boolean): void {
     const spec = this.meta?.demo
     if (enabled && !spec) throw new SimHostError('no_demo', '这个场景没有自带演示脚本')
+    if (isTaskDemo(spec)) return this.setTaskDemo(enabled, spec)
     this.demo = enabled && spec ? { nextAt: performance.now() + spec.interval_s * 1000, index: 0 } : null
     if (spec) this.base.delete(spec.command)
   }
 
+  /**
+   * A task the Sim Host performs itself, from the beginning of an episode and again after every
+   * reset.
+   */
+  private setTaskDemo(enabled: boolean, spec: TaskDemo): void {
+    const script = enabled ? scripts[spec.script] : undefined
+    if (enabled && !script) throw new SimHostError('unknown_script', `仿真端没有演示脚本「${spec.script}」`)
+    const clock = () => tap.tick * this.controlDt
+    this.script = script ? new ScriptRunner(script, this.scriptArms(), clock) : null
+    // Whatever the arm was doing, the task is shown from where an episode starts.
+    if (script) this.needEngine().reset()
+  }
+
+  /** The arms a script may move: those the scene's `rua` drives through `robooh_ik`, by name. */
+  private scriptArms(): Record<string, ScriptArm> {
+    const arms: Record<string, ScriptArm> = {}
+    for (const [name, spec] of Object.entries(this.meta?.rua?.arms ?? {})) {
+      if (spec.kind !== 'ik' || !spec.gripper) continue
+      const { command, gripper } = spec
+      arms[name] = {
+        aim: ([x, y, z], pitch) => {
+          for (const [axis, value] of [['x', x], ['y', y], ['z', z], ['pitch', pitch]] as const) {
+            this.setCommand(`${command}:${axis}`, value)
+          }
+        },
+        toBase: (world) => this.armTerm(command).toLocal(world),
+        body: (body) => {
+          const term = this.armTerm(command)
+          const world = term.body(body)
+          return world ? term.toLocal(world) : null
+        },
+        grip: (opening) => this.setCommand(gripper, opening),
+      }
+    }
+    return arms
+  }
+
+  /** The scene's `robooh_ik` term answering to the command group named, looked up as it is used. */
+  private armTerm(command: string): IkCommand {
+    const term = ikTerms.get(command)
+    if (!term) throw new SimHostError('no_ik', `场景要求逆运动学指令项「${command}」，引擎里却没有它`)
+    return term
+  }
+
   private runDemo(now: number): void {
     const spec = this.meta?.demo
-    if (!spec || !this.demo || now < this.demo.nextAt) return
+    if (!spec || isTaskDemo(spec) || !this.demo || now < this.demo.nextAt) return
     const value = spec.values[this.demo.index % Math.max(spec.values.length, 1)]
     if (value !== undefined) this.base.set(spec.command, value)
     this.demo.index += 1
@@ -595,6 +646,7 @@ export class SimHost {
     const elapsed = Math.min(100, now - this.lastFrameAt) / 1000
     this.lastFrameAt = now
     if (!this.engine || this.loading) return
+    this.advanceScript()
     this.jog(elapsed)
     this.applyCommands(now)
     this.runDemo(now)
@@ -603,6 +655,23 @@ export class SimHost {
     if (now - this.lastStateAt >= STATE_INTERVAL_MS) {
       this.lastStateAt = now
       this.emitState()
+    }
+  }
+
+  /** A script that throws is switched off and said so once: it would otherwise fail at every frame. */
+  private advanceScript(): void {
+    if (!this.script) return
+    try {
+      this.script.advance()
+    } catch (error) {
+      this.script = null
+      console.error('[sim-host] the demonstration stopped:', error)
+      this.transport.emit({
+        type: 'error',
+        code: 'script_failed',
+        reason: `演示中断了：${reasonOf(error)}`,
+        fix: '重新开始演示；若仍中断，打开浏览器控制台看完整报错。',
+      })
     }
   }
 
@@ -653,6 +722,7 @@ export class SimHost {
     this.lastEpisodeTime = mdp.time
     // A new episode begins from where the reset put things.
     for (const id of this.keyed) this.base.delete(id)
+    this.script?.restart()
     if (closedNumber < 0) {
       this.activitySeen = mdp.activity.map(activityKey)
       return

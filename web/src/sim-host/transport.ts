@@ -48,8 +48,12 @@ function safely(call: () => void, log: (...args: unknown[]) => void): void {
   }
 }
 
-export function createTransport(options: { log?: (...args: unknown[]) => void } = {}): Transport {
+/** `mirror` sees every message the Sim Host sends, for whoever else keeps a record of them. */
+export function createTransport(
+  options: { log?: (...args: unknown[]) => void; mirror?: (message: FromHost) => void } = {},
+): Transport {
   const log = options.log ?? (() => undefined)
+  const mirror = options.mirror ?? (() => undefined)
   let onMessage: MessageHandler | null = null
   let onBackendChange: LinkHandler | null = null
   const pending: [message: ToHost, from: Sender][] = []
@@ -148,10 +152,12 @@ export function createTransport(options: { log?: (...args: unknown[]) => void } 
       onBackendChange = handler
     },
     emit(message) {
+      mirror(message)
       if (page) page.postMessage(message, window.location.origin)
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
     },
     emitToPage(message) {
+      mirror(message)
       if (page) page.postMessage(message, window.location.origin)
     },
     sendToBackend(message) {

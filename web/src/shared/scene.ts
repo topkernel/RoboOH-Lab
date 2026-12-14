@@ -43,12 +43,21 @@ export interface PushSpec {
   direction: 'alternate' | 'fixed'
 }
 
-export interface DemoSpec {
+/** A demonstration the Sim Host performs itself, task by task (see sim-host/scripts.ts). */
+export interface TaskDemo {
+  script: string
+  label: string
+}
+
+/** A demonstration that steps one command input through values, back and forth. */
+export interface CycleDemo {
   interval_s: number
   command: string
   /** The values it cycles through. */
   values: number[]
 }
+
+export type DemoSpec = TaskDemo | CycleDemo
 
 export interface RecordSpec {
   fps: number
