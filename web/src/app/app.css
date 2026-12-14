@@ -1215,6 +1215,97 @@ button.tag.is-link:hover {
   font: 11px var(--font-mono);
 }
 
+/* What a trained policy is given and does (Contract.tsx). */
+.contract-facts {
+  margin: 8px 0 0;
+}
+
+.contract-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.contract-totals div {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.contract-totals dt {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.contract-totals dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.contract-totals small {
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.contract-part {
+  margin-top: 12px;
+}
+
+.contract-part h4 {
+  margin: 0 0 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.contract-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.contract-table th {
+  padding: 0 6px 4px 0;
+  color: var(--text-faint);
+  font-weight: 500;
+  text-align: left;
+}
+
+.contract-table td {
+  padding: 3px 6px 3px 0;
+  border-top: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.contract-table td:nth-child(n + 2) {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.contract-table code {
+  color: var(--text-faint);
+  font: 11px var(--font-mono);
+}
+
+.contract-lines {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .readouts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

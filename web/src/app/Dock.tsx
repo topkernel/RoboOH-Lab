@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react'
 import type { EpisodeEnd, LoadedInfo, SimState } from '../shared/protocol'
 import type { SceneMeta } from '../shared/scene'
+import { Contract, hasContract } from './Contract'
 import { LESSONS, paradigmName, type Lesson, type Standing, type TreeSelection } from './course'
 import { Close } from './icons'
 
@@ -204,6 +205,11 @@ export function DetailPanel({ selection, isShown, onOpen, onSelectLesson, onClos
               ))}
             </ul>
           </Section>
+          {scene.policies.filter(hasContract).map((policy) => (
+            <Section key={policy.id} title={`策略 · ${policy.name}`}>
+              <Contract policy={policy} />
+            </Section>
+          ))}
           {scene.simplifications.length > 0 && (
             <Section title="省略了什么">
               <ul className="plain">
