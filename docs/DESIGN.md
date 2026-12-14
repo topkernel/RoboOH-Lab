@@ -21,7 +21,7 @@
 
 ## 1. 目标与非目标
 
-**目标**：一个面向初学者的具身智能实验台。机器人仿真在浏览器内运行；数据采集、模型训练与评测围绕同一条工作流展开；VLA 微调与 RL 运控训练在 Ubuntu 本地 GPU 上执行；Windows 仅承担仿真、采集（仿真内）、评测与可视化查看。
+**目标**：一个面向初学者的具身智能实验台。机器人仿真在浏览器内运行；数据采集、模型训练与评测围绕同一条工作流展开；VLA 微调在 Ubuntu 本地 GPU 上执行；RL 运控训练在 GPU 上执行，没有 NVIDIA 显卡时在处理器上以较小的规模执行（mjrl-lab）；Windows 仅承担仿真、采集（仿真内）、评测与可视化查看。
 
 **非目标**（写明以免被当作承诺）：
 
@@ -61,6 +61,8 @@
 │  │ lerobot-train       │ uv run train / play /   │ ros2 launch       │ Builder    │
 │  │ lerobot-eval        │ list-envs               │ rosbridge_websocket│           │
 │  └─────────────────────┴───────────────────────┴─────────────────┴───────────┘
+│  conda: mjrl-lab 的环境 ── scripts/train.py（处理器后端：没有 NVIDIA 显卡也能训练强化学习）
+│                 └─ 它的任务的回放场景包也在这里构建（mjswan 的 Builder 装在后端自己的目录里）
 │  静态托管：web/dist（SPA 与 Sim Host）· /sim/<build_id>/（场景包，两端一致）
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -79,6 +81,9 @@
 | D10 | 任务 ID、场景能力等**运行时发现**，不硬编码 | Go2 的任务 ID 未获证实 | 评审 R20 |
 | D11 | 顶层导航即**工作流**（各工作台），技术模块降为“扩展” | 初学者按流程思考，不按技术思考 | 评审 §6 |
 | D12 | 每个场景包附带**来源、许可与策略合约**，并在界面显示 | ONNX 本身不足以说明观测顺序、控制周期等 | BotLab / dive-into-embodied-ai |
+| D13 | 强化学习的训练有**两个后端**：mjlab（NVIDIA 显卡）与 mjrl-lab（处理器），作业按后端分派 | 本机是 AMD 显卡，mjlab 的 warp 用不上 GPU；mjrl-lab 的处理器后端实测能训（64 个环境每次迭代 0.6 秒） | 本机实测 2026-12-14；§5.5 |
+| D14 | 回放场景包从**任务**用 mjswan 的 Builder 构建，**构建完读回来核对保真度**，不合格就拒绝 | 不保真的场景包照样能加载、能运行、不报错：机器人钉在限位上纹丝不动，回合永不结束。看不出来的错最危险 | 本机实测 2026-12-14；§5.9 |
+| D15 | 界面上关于一个策略**练到哪一步**的话，只写**看到过的表现**，并注明是哪一次训练；对不上的策略写「没有记录在案」 | 照任务的意图写说明，等于替策略夸口 | §4.3、§5.9 |
 
 ## 3. 仓库结构与运行拓扑
 
@@ -291,9 +296,9 @@ RUA 时间线中每一轮：
 ┌─ 开始一次训练 ──────────────────────────────────────────────────────────────┐
 │ ┌ 模仿学习（VLA）───────────────┐   ┌ 强化学习（RL）────────────────────────┐ │
 │ │ 从示范数据里学。需要一份数据集。 │   │ 从奖励里自己试出来。不需要数据集。       │ │
-│ │ ✓ 数据集    3 份可用           │   │ ✗ 训练后端  本机是 AMD 显卡；mjlab 官方  │ │
-│ │ ✓ GPU       20 GB · 推荐 batch 8 │   │   发行版只支持 NVIDIA（详见环境页）     │ │
-│ │ ✓ LeRobot   0.4.4 已就绪        │   │ ✗ mjlab     未配置                     │ │
+│ │ ✓ 数据集    3 份可用           │   │ ✓ 训练后端  处理器（mjrl-lab）：没有     │ │
+│ │ ✓ GPU       20 GB · 推荐 batch 8 │   │   NVIDIA 显卡也能训练；显卡那条路未配置 │ │
+│ │ ✓ LeRobot   0.4.4 已就绪        │   │ ✓ 任务      跳跳 · 三足步态（共 18 个）  │ │
 │ │ [选择 →]                       │   │                                       │ │
 │ └────────────────────────────────┘   └───────────────────────────────────────┘ │
 │  数据集 [平衡示范 #1 ▾]   训练量 [●────] 2,000 步 ≈ 几分钟     ▸ 高级   ▸ 查看命令 │
@@ -305,9 +310,9 @@ RUA 时间线中每一轮：
 ```
 
 - 两张范式卡的 `RequirementList` 由能力声明实时填充；不满足时卡片仍可见（让初学者知道有这条路），但按钮禁用并写明原因。
-- **简单模式**只露 3 项：数据/任务、训练量、开始。训练量用步数滑块，旁注预估耗时（由本机历史吞吐估算，没有历史时写“未知”）。
+- **简单模式**只露 3 项：数据/任务、训练量、开始。训练量用步数滑块，旁注预估耗时（由本机历史吞吐估算，没有历史时写“未知”）。强化学习的滑块是迭代次数，旁注写本机实测（处理器：64 个并行环境，每次迭代约 0.6 秒）和一句实话（约 100 次站稳一回合；64 个环境练到近一万次仍跟不上速度指令）。
 - **高级**展开全部字段与 `extra_args`；**查看命令**显示将要执行的完整命令行（`JsonFold`）。
-- 作业详情（抽屉）：阶段用人话解释（准备数据 → 预热 → 训练 → 收尾）；曲线带一句话说明（“loss 下降 = 模型越来越像示范”）；日志默认折叠；底部是检查点列表，每项带“去评测 →”与“在仿真台回放”（后者仅对支持的检查点可用，VLA 检查点显示不可用原因）。
+- 作业详情（抽屉）：阶段用人话解释（准备数据 → 预热 → 训练 → 收尾）；曲线带一句话说明（“loss 下降 = 模型越来越像示范”）；日志默认折叠；底部是检查点列表，每项带“去评测 →”与“在仿真台回放”（后者仅对支持的检查点可用，VLA 检查点显示不可用原因，旁边没有导出文件的强化学习检查点也一样）。
 
 #### ④ 评测台
 
@@ -343,9 +348,9 @@ RUA 时间线中每一轮：
 
 | 台 | 原理 | 数据 | 代码 |
 | --- | --- | --- | --- |
-| ① 仿真台 | 控制回路逐步发生的事：观测 → 策略 → 动作 → 物理 → 终止判定；逆运动学的目标点、工具方向与实际的差，每个关节的目标、实际值和限位，工作范围，以及「这个位姿为什么够不着」；物理模型本身：MJCF 里的刚体、关节、执行器、时间步，以及场景省略了什么 | 此刻的观测向量、动作向量、每个指令项的值、每个终止条件是否成立；回合列表，每一帧都能拖到并联动视口 | 场景的 MJCF 与 `robooh.json`；在浏览器里运行的指令项、逆运动学、演示脚本、对话指令工具的源码——所见即所运行；策略的来源与参数 |
+| ① 仿真台 | 控制回路逐步发生的事：观测 → 策略 → 动作 → 物理 → 终止判定；逆运动学的目标点、工具方向与实际的差，每个关节的目标、实际值和限位，工作范围，以及「这个位姿为什么够不着」；物理模型本身：MJCF 里的刚体、关节、执行器、时间步，以及场景省略了什么；训练出来的策略：它看到什么、输出什么，动作怎么变成力（执行器规律），一回合多长，每一拍几个物理步，随机了什么，构建时 Builder 说过什么 | 此刻的观测向量、动作向量、每个指令项的值、每个终止条件是否成立；回合列表，每一帧都能拖到并联动视口 | 场景的 MJCF 与 `robooh.json`；在浏览器里运行的指令项、逆运动学、演示脚本、对话指令工具的源码——所见即所运行；策略的来源与参数 |
 | ② 采集台 | 一条演示怎样变成一帧数据：时间对齐、降采样、图像与状态怎样配对 | 数据集的帧表（时间、观测、动作、指令），逐帧回看并与视口联动；按 LeRobot 格式落盘的文件结构；均值方差与覆盖度 | 从按键与指令到落盘这一路的代码与数据集配置 |
-| ③ 训练台 | 模型结构（层、参数量、张量形状）、损失的含义、一个 batch 怎样采出来 | 损失曲线、学习率、步数、显存、日志原文、配置全文 | 训练入口与策略定义的源码，指到 LeRobot / mjlab 的具体文件与行 |
+| ③ 训练台 | 模型结构（层、参数量、张量形状）、损失的含义、一个 batch 怎样采出来；强化学习另有：奖励由哪几项组成、指令的课程怎样放宽 | 损失曲线、学习率、步数、显存、日志原文、配置全文；强化学习另有：每一项奖励、回合长度、课程等级 | 训练入口与策略定义的源码，指到 LeRobot / mjlab / mjrl-lab 的具体文件与行 |
 | ④ 评测台 | 成功率的含义、评测协议（回合数、随机化范围）、失败归因的依据 | 每一回合的结果与轨迹、失败样本；汇总与置信区间 | 评测脚本与归因规则 |
 | ⑤ 部署台 | 量化与转换对精度和延迟的影响 | 转换前后的输出对比、延迟预算表 | 转换脚本 |
 
@@ -429,9 +434,12 @@ RUA 时间线中每一轮：
 | lerobot | `lerobot-train` 可执行；`lerobot` 版本；`peft` 是否可选；`torch` 的加速后端与设备名 | 安装命令；LoRA 额外依赖说明 |
 | mjlab | `uv` 可用；工程含 `mjlab`；`list-envs` 可列出任务；**`warp` 的首选设备** | 克隆 mjlab 并 `uv sync`；AMD 指明需 ROCm 实验分支 |
 | mjswan | `import mjswan, mujoco` 的版本；`node --version` | 建独立环境安装 `mjswan` |
+| mjrl（mjrl-lab） | 解释器可用；`project` 指向含 `scripts/train.py` 的仓库；仓库的任务表能读出来（有哪些任务） | 克隆 mjrl-lab 仓库并建好它的环境；在 `robooh.toml` 的 `toolchains.mjrl` 写上环境名与仓库根目录 |
 | ros | `ros2` 可执行；`ros2 pkg prefix rosbridge_server` 成功 | `conda install -c robostack-staging ros-humble-rosbridge-suite` |
 
 探测结果带 TTL 缓存（默认 30 秒），torch / warp 探测为 300 秒；`POST /api/capabilities/refresh` 强制刷新。
+
+mjswan 是例外：它不要求任何一个环境里有。构建回放场景包时，后端用 `uv pip install --target --no-deps` 把它装进自己的一个目录（`<data>/toolchains/mjswan-py`），脚本把这个目录追加到 `sys.path` 的末尾——任务的环境保持原样，一个 numpy 都不多装（多一个排在 torch 前面的 numpy，会在 warp 深处以崩溃的形式出现）。uv 不可用或够不着索引时退回环境自己装的 mjswan，没有就在构建时说明。
 
 ### 5.4 能力声明
 
@@ -442,23 +450,28 @@ RUA 时间线中每一轮：
   "version": "0.1.0",
   "os": "linux",
   "training_enabled": true,
-  "training_reason": "模仿学习：可用；强化学习：mjlab 未配置",
+  "training_reason": "模仿学习：可用；强化学习：可用",
   "vla_supported": true,  "vla_reason": "…",
-  "rl_supported": false,  "rl_reason": "…",
+  "rl_supported": true,   "rl_reason": "mjrl-lab（CPU）：可用，18 个任务",
+  "rl_backends": ["cpu"],            // 哪些后端能训练，最好的在前：gpu（mjlab）、cpu（mjrl-lab）
+  "rl_fix": null,                    // 不能训练时：第一条修得好的办法
   "collect_sim_supported": true,      // 仿真内采集：有可录制的场景即可
   "collect_real_supported": false,    // 真机采集：lerobot 就绪
   "eval_browser_supported": true,     // 浏览器评测
   "eval_server_supported": false,     // 服务器评测
   "dataset_export_supported": true,   // 转 LeRobot 格式
   "ros_bridge_supported": false, "ros_bridge_reason": "…",
-  "sim_build_supported": false, "sim_build_reason": "…",
+  "sim_build_supported": true,  "sim_build_reason": "可在 mjrl 环境里构建",
   "sim_playback_supported": true,
   "vla_browser_replay_supported": false,
   "rua_supported": true,
   "rua_llm": { "source": "ollama", "available": true, "models": ["qwen3.8:27b"], "reason": "…" },
   "remote_training_supported": false,
   "gpus": [{ "vendor": "amd", "name": "AMD Radeon RX 7900 XT", "vram_gb": 20.0 }],
-  "training_tiers": { "vla": { "strategy": "frozen", "batch_size": 8 }, "rl": null },
+  "training_tiers": {
+    "vla": { "strategy": "frozen", "batch_size": 8 },
+    "rl": { "backend": "cpu", "num_envs": 64, "max_iterations": 300, "note": "CPU 后端：64 个并行环境，每次迭代约 0.6 秒，…" }
+  },
   "toolchains": { "lerobot": { "available": true, "version": "0.4.4", "reason": "…", "fix": null } }
 }
 ```
@@ -467,16 +480,18 @@ RUA 时间线中每一轮：
 | --- | --- |
 | `training_enabled` | `vla_supported || rl_supported` |
 | `vla_supported` | Linux ∧ lerobot 就绪 ∧ torch 加速后端 ∈ {cuda, rocm} |
-| `rl_supported` | Linux ∧ mjlab 就绪 ∧ mjlab 环境里 `warp` 首选设备不是 CPU |
+| `rl_supported` | Linux ∧（显卡那条路：mjlab 就绪 ∧ mjlab 环境里 `warp` 首选设备不是 CPU；或处理器那条路：mjrl-lab 就绪）。`rl_backends` 列出能用的，gpu 在前 |
 | `collect_sim_supported` | 存在标记为可录制的场景 |
 | `collect_real_supported` | lerobot 就绪 |
 | `eval_browser_supported` | 存在带策略且可评测的场景 |
 | `eval_server_supported` | `vla_supported ∨ rl_supported` |
 | `dataset_export_supported` | lerobot 就绪 |
 | `ros_bridge_supported` | Linux ∧ ros 就绪（含 rosbridge_server） |
-| `sim_build_supported` | Linux ∧ mjswan 就绪 |
+| `sim_build_supported` | Linux ∧ 有一个知道任务的环境就绪（mjlab 或 mjrl-lab）；mjswan 由后端装进自己的目录，环境里有没有都行。`sim_build_reason` 写「可在哪个环境里构建」 |
 
 GPU 探测：NVIDIA → `pynvml` 或 `nvidia-smi`；AMD → sysfs `mem_info_vram_total`；名称优先采用训练环境内 torch 报告的设备名。
+
+强化学习的档位（`training_tiers.rl`）按后端给：显卡可用时 `backend: gpu`；否则是处理器上的一次首跑，数字是本机实测（2026-12-14，32 核，`jumper.tripod`）：64 个并行环境每次迭代 0.6 秒；256 个 2.1 秒；1024 个 8.4 秒；4096 个（任务自己的默认值）36 秒、峰值内存 30 GB。`note` 里连同实情一起写：约 100 次站稳一回合，64 个环境练到近一万次仍跟不上速度指令。
 
 显存档位推荐（数字来自原始设计文档，未另行核实，仅作表单默认值）：≥ 24GB：冻结骨干、batch 16–32；16–24GB：batch 8–16；8–16GB：LoRA 或极小 batch（需 `peft`）；< 8GB：提示显存不足。
 
@@ -495,7 +510,7 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 
 **作业模型**：`id`（`job_<ulid>`，同时是输出目录名）、`kind`、`paradigm`（vla / rl / sim / dataset / dry）、`status`、`phase`、`config`、`argv` / `cwd` / `env_overrides`、`exit_code` / `error`、`metrics`（`{count, latest, last_step}`）、`artifacts`（`output_dir`、`checkpoints`、`run_dir`、`videos`、`build_id`）、时间戳。
 
-**执行器协议**：`validate(config)` → `plan(job, config)` 产出有序的阶段（每阶段含 `argv`、`cwd`、`env`、`phase`）→ `parse_line(stream, line, state)` 产生事件 → `finalize(state)` 产出 `artifacts`。子进程以独立进程组启动；取消时 `SIGTERM` 整组，宽限后 `SIGKILL`（Windows 用 `taskkill /T`）。GPU 作业并发默认 1。启动时把非终态作业改为 `interrupted`。
+**执行器协议**：`validate(config)` → `plan(job, config)` 产出有序的阶段（每阶段含 `argv`、`cwd`、`env`、`phase`、`toolchain`——阶段自己声明在哪个工具链的环境里运行，`rl_train` 的两个后端因此可以落在不同的环境）→ `parse_line(stream, line, state)` 产生事件（另有 `poll(job_dir, state)`：没有控制台输出也在写的指标，例如 TensorBoard 事件文件）→ `finalize(job_dir, config, state, succeeded)` 产出 `artifacts`（失败与被取消时也调用一次：把已经留下的东西记下来）。子进程以独立进程组启动；取消时 `SIGTERM` 整组，宽限后 `SIGKILL`（Windows 用 `taskkill /T`）。GPU 作业并发默认 1。启动时把非终态作业改为 `interrupted`。
 
 **VLA 训练配置**（开关已对照 lerobot 0.4.4 的 `--help`）：
 
@@ -514,7 +529,9 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 
 固定注入：`--output_dir=<data>/jobs/<id>/output`（全新目录，规避 `FileExistsError`）、`--job_name=<id>`。环境变量：`HF_ENDPOINT`、`HF_HUB_OFFLINE`、`HF_HUB_DOWNLOAD_TIMEOUT`、`TOKENIZERS_PARALLELISM=false`。
 
-**RL 训练配置**（开关已对照 mjlab 源码）：
+`rl_train` 有两个执行器，配置里的 `backend` 选：`gpu`（mjlab）、`cpu`（mjrl-lab），或 `auto`（收作业时按这台机器探到的结果定）。
+
+**RL 训练配置 · mjlab 后端**（开关已对照 mjlab 源码；本机没有 NVIDIA 显卡，**待集成验证**）：
 
 | 字段 | 默认 | 对应开关 |
 | --- | --- | --- |
@@ -528,7 +545,18 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 
 固定注入：`--log-root=<data>/jobs/<id>/logs`、`--agent.experiment-name=<id>`、`--agent.run-name=<id>`；工作目录为 mjlab 工程根。stdout 中 `[INFO] Logging experiment in directory: <path>` 解析为 `run_dir`。
 
-**预热作业**：正式作业前先跑 `<task> --agent.max-iterations 1 --env.scene.num-envs 1`，阶段显示为 `warmup`；失败即判定作业失败。它真实触发首次运行所需的编译并提前暴露版本不匹配，但平台不宣称具体在编译什么。
+**RL 训练配置 · mjrl-lab 后端**（开关已对照 `scripts/train.py` 与 `_cli.py`，2026-12-14 读，并在本机真实环境里各看过一次运行）：
+
+| 字段 | 默认 | 对应开关 |
+| --- | --- | --- |
+| `task` | 必填；提交时与仓库的任务表比对，不在表里的拒掉并点名有哪些 | `--task` |
+| `num_envs` | 64 | `--num_envs`（下划线） |
+| `max_iterations` | 300 | `--max-iterations`（数的是这一次运行做多少次） |
+| `extra_args` | `[]` | 原样追加；只接受 `--` 开头的 token，不得覆盖平台定的开关 |
+
+平台定的、写在命令行上的：`--backend native --device cpu --headless --no-tensorboard`。工作目录是作业目录（日志是工作目录下的 `logs/<model>/<task>/<时间戳>`，没有开关可改，这样仓库里不留东西）。仓库里的 `.env` 会给命令行没写的都备默认值——提交的那份指定了资产、场景和 4096 个环境，所以资产和场景在环境变量里钉成空（那个读取器把空当作没设），环境数由平台给。mjlab 后端独有的字段（保存间隔、录像、日志后端、显卡、预热）在这里没有意义：点名要就在提交时拒掉，每一条说清为什么。保存间隔由任务自己的配置定。
+
+**预热作业**：正式作业前先跑 `<task> --agent.max-iterations 1 --env.scene.num-envs 1`，阶段显示为 `warmup`；失败即判定作业失败。它真实触发首次运行所需的编译并提前暴露版本不匹配，但平台不宣称具体在编译什么。只有 mjlab 后端有这一步：处理器后端不需要。
 
 ### 5.6 日志归一化
 
@@ -536,7 +564,11 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 
 **LeRobot（stdout）**。行格式（已对照源码）：`step:<格式化> smpl:<格式化> ep:<格式化> epch:<x.xx> loss:<avg> grdn:<avg> lr:<sci> updt_s:<avg> data_s:<avg>`。`step` 经 `format_big_number`（0 位小数 + K/M 后缀）是有损的，因此**精确步数 = 首行锚点 + 指标行序号 × log_freq**。指标名映射 `grdn→grad_norm`、`updt_s→update_s`、`data_s→dataloading_s`。另识别 `Checkpoint policy after step N`、`Eval policy at step N`、`Traceback`、`End of training`。
 
-**mjlab（TensorBoard）**。rsl-rl 的 TensorboardLogger 在 `run_dir` 写 `events.out.tfevents.*`。平台内置 TFRecord + protobuf 线格式的最小读取器（不依赖 tensorboard 包），按文件偏移增量读取。
+**mjlab 与 mjrl-lab（TensorBoard）**。rsl-rl 的 TensorboardLogger 在 `run_dir` 写 `events.out.tfevents.*`。平台内置 TFRecord + protobuf 线格式的最小读取器（不依赖 tensorboard 包），按文件偏移增量读取。mjrl-lab 的 `--no-tensorboard` 只是不起服务，事件文件照写。
+
+两条只有读出来才发现的规矩：(1) rsl-rl 除了按迭代写的曲线，还把 `Train/mean_reward`、`Train/mean_episode_length` 按**已用秒数**另写一遍（标签以 `/time` 结尾，`logger.py`）——它们不是迭代，读了会把第 120 次迭代报成第 164 步，所以排除；(2) 控制台的 `Learning iteration N/M`、`Mean reward:`、`Mean episode length:`、`Total steps:`、`Steps per second:` 另行解析，给还没有事件文件的头几秒用。
+
+**导出与检查点的对应**。两个 runner 每次保存都把**唯一的一份** ONNX 重写一遍，文件名是运行目录的名字（`<运行目录>/<时间戳>.onnx`），不是步数——曾经被读成「第 50 步」。平台按修改时间配对：它归「不晚于它最后写入、且还没有导出的最新检查点」。只有最新的检查点因此带着可回放的导出；别的检查点，检查点服务如实说「旁边没有找到导出的 ONNX 文件」。
 
 ### 5.7 事件流与 SSE
 
@@ -547,9 +579,10 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 | 来源 | 布局（已对照源码） |
 | --- | --- |
 | LeRobot | `<output>/checkpoints/<6+位步数>/pretrained_model/model.safetensors`，同级 `training_state/training_step.json` |
-| mjlab | `<run_dir>/model_<iter>.pt`，同目录有随存导出的 ONNX 与 `params/*.yaml` |
+| mjlab | `<data>/jobs/<id>/logs/<id>*/model_<iter>.pt`；导出只有一份，`<运行目录名>.onnx`，每次保存都重写（§5.6）；另有 `params/*.yaml` |
+| mjrl-lab | 工作目录（作业目录）下的 `logs/<model>/<task>/<时间戳>/model_<iter>.pt`；导出是 `<时间戳>.onnx`，同样只有一份 |
 
-**状态向量策略的浏览器回放（承诺）**：`POST /api/checkpoints/{id}/replay-build` 创建 `sim_build` 作业，在 mjswan 环境运行生成的构建脚本：`Builder(base_path="/sim/<build_id>/")` → `add_mjlab_scene(task, play=True)` → `add_policy(policy=onnx.load(<本地 ONNX>), …)` → `build()`。以本地 ONNX 为准，不依赖 W&B 云端。**待集成验证**。
+**状态向量策略的浏览器回放（已核实，2026-12-14）**：`sim_build` 作业在**检查点训练时的那个环境**里运行后端写出的构建脚本（`sim/task_build.py`）——任务在哪里定义，就只有哪个环境认得它；作业没说过是在哪训的，就从它留下的东西里看（`logs/<model>/<task>/…` 是 mjrl-lab 的）。mjswan 由后端装进自己的目录，脚本把它追加在 `sys.path` 末尾（§5.3）。以本地 ONNX 为准，不依赖 W&B 云端。作业产出 `build_id` 与地址；检查点服务对每个检查点说得出能不能这样回放、不能的话为什么。`POST /api/checkpoints/{id}/replay-build` 这层 HTTP 入口未做，现在从 Python 里提交作业。本机真实环境里整条链走通过：提交训练 → 指标 → 检查点 → 回放场景包（10 MB）→ 浏览器里回放。
 
 **VLA 回放（分两级）**：一级（承诺）——训练侧媒体，`GET /api/jobs/{id}/media` 列出，两端可看；二级（实验，默认关闭）——浏览器内闭环，能力位恒为 `false`，接口返回 `501` 并列出阻塞点：(1) LeRobot 无 SmolVLA ONNX 导出；(2) mjswan 策略接口无图像 / 语言观测项；(3) 需浏览器端分词器与流匹配推理循环；(4) 450M 级模型在 ONNX Runtime Web 中的可行性未验证。
 
@@ -560,11 +593,29 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 | 类型 | 生成方式 | 依赖 | 用途 |
 | --- | --- | --- | --- |
 | 内置 / 轻量 | `sim.builder` 按 mjswan **文档格式**写 `manifest.json`，MJCF 打成 `.mjz`，配上策略 JSON 与 ONNX，另写 `robooh.json` | 仅标准库 | 自有场景，两端皆可生成 |
-| mjswan | 在 mjswan 环境运行 `mjswan.Builder` | mjswan 0.14、mujoco 3.11、Node 24+ | RL 检查点回放 |
+| mjswan | 在**任务的环境**里运行后端写出的构建脚本，调 `mjswan.Builder`（mjswan 装在后端自己的目录） | 认得任务的环境（mjlab 或 mjrl-lab）；mjswan 0.14.0 | RL 任务连同它的策略的回放：内置的「跳跳 · 三足步态」、检查点的回放作业 |
 
 已核实的事实：mjswan 0.14.0 读取根目录的 `manifest.json`（`format` ≤ 11，`version` 须为发行版本号）；旧式 `assets/config.json` 会被拒绝。两点在浏览器实测中才发现：(1) `policy_joint_names` 只列**策略驱动的关节**——引擎要求其中每个关节都有执行器，否则整个动作映射为空；(2) 动作项的 `actuator_names` 按**策略关节的名字**匹配（正则，沿用 mjlab 的 `find_joints_by_actuator_names`），不是执行器名。任一写错，动作项都被静默跳过：策略有输出，而机器人不动。场景内路径相对 `<project-id>/<scene-id>/`；`.mjz` 是 MJCF 目录树的 ZIP，顶层唯一的 `.xml` 作为入口，解包进 MuJoCo 虚拟文件系统的 `/working`。单线程 WASM 不需要 COOP/COEP；平台对 `/sim/*` 仍附带这两个响应头（对单线程包无副作用）。
 
+**从任务构建回放场景包时，保真靠的是下面几条**（都是 2026-12-14 对着 mjswan 0.14.0 的源码、并在浏览器里跑出来才知道的；D14）：
+
+1. **策略必须点名它驱动哪些关节**（`policy_joint_names`）。任务里由 Python 算的执行器规律——跳跳的舵机：PD 力矩再按实测的力矩—转速曲线限幅——只在关节已知时才被追踪成 ONNX；Builder 从导出文件的元数据（22 个关节）和动作项（20 个）都推断不出来时，只警告一声，然后留下裸的执行器：关节目标被直接当成力矩写出去。脚本按动作项算出关节名（带实体前缀、按关节顺序）连同默认姿态一起传进去。
+2. **回合长度用训练时的**。任务的 play 配置把 `episode_length_s` 设成十亿秒。
+3. **编码器偏置由构建抽一次**。任务的 `encoder_bias` 事件被 Builder 留给策略自己的配置；场景包没有「启动」可抽。脚本按任务的范围、用策略文件自己的字节做种子给每个驱动的关节抽一次，写进场景包。
+4. **物理设置以最终场景为准**。Builder 报的 attach 冲突说的是中间状态；最终场景带着任务自己的 `sim.mujoco`（跳跳：0.005 秒、`implicitfast`、10 次迭代）。浏览器引擎读场景里的 `opt.timestep`，每拍走 `control_dt / timestep` 个物理步（这里是 4），和任务的 `decimation` 一样；执行器规律每个物理步跑一遍。
+5. **命令类按类名绑定**。任务自己定义、整段继承 mjlab 某个命令类的类（mjrl-lab 的 `OperatorVelocityCommandCfg` 继承 `UniformVelocityCommandCfg`），要用它自己的名字登记到那个绑定上；不登记，这一项就被跳过，场景包随后在加载时被拒绝：指令观测没有了来源。
+6. **不是 mjlab 函数的观测项追踪不了**：任务自己写的观测类（如 `jumper.posture` 的 `StridedHistory`）会让构建停在那一项上并说明原因。这样的策略要回放，MDP 得手写。
+7. **Builder 的警告原样留下**：只留 `UserWarning` / `RuntimeWarning`，去掉 torch 导出器每次都说的那几条；同一条警告从几处发出只留一处；写进 `robooh.json` 的 `source.notes`，页面按出处折叠显示。
+
+**构建完读回来核对，不合格就拒绝**（脚本加载场景包里的 MuJoCo 模型）：(a) 每个关节位置类的动作项，它点名的关节背后得有力矩规律——动作项自带 PD，或有追踪到的规律覆盖它，或 MuJoCo 的执行器自己按位置驱动；否则就是「裸执行器 + 关节目标」；(b) 场景的物理设置（步长、积分器、求解器、迭代次数、每拍步数）与任务的仿真配置逐项一致。脚本用自己的话报错（`ROBOOH_BUILD_FAILED {reason}`），不再截一段 traceback。脚本里只依赖标准库的检查函数可以脱离任务环境单独运行，测试就是这么对着故意不合格的模型跑的。
+
+还有一条同样只有跑起来才看得到：命令项的向量宽度必须恰好等于动作项驱动的关节数，否则整个动作项被静默跳过。
+
 **`robooh.json`**（平台自有的场景元数据，与 mjswan 清单分离）：类别标签、一句话介绍、来源与许可、策略合约摘要、自由操纵的按键到命令项映射、演示指令、扰动方式、是否可录制、是否可评测、教程链接。
+
+从任务构建的场景包里，**策略合约**是从追踪出来的 MDP 整理出来的：观测的每一项（一帧几维、堆几帧、来自哪个函数）、动作项（类型、缩放、是否加在默认姿态上、自带 PD 的刚度和阻尼）、指令项（取值范围、多久重抽）、随机化的每一项（什么时候、范围）、终止条件、**执行器规律**（来自哪个函数、管几个关节、任务自己的描述）、**回合长度**、**物理设置**（步长、每拍步数、积分器、求解器、迭代次数）与编码器偏置。后三样清单里没有，是构建结束时脚本汇报的。场景的 `source` 写明从哪个任务、哪个仓库、哪个策略文件构建的、什么时候构建的，以及构建时的提醒。
+
+页面上关于这个策略**练到哪一步**的话，只写看到过的表现，并且只对来源对得上的那一次训练说（D15）：别的策略写「没有记录在案」。
 
 **Sim Host 与宿主的集成面**：公开引擎提供 `commands.set`、`events.fire`、`play/pause/reset`、`captureThumbnail`、`cameraFeeds.attach` 与 MDP 状态；关节 / 根位姿 / 传感器经 `EnginePlugins` 的自定义项读取（`runner.getContext()` 可得 `mjModel` / `mjData`）。Sim Host 在注册时上报 `features`，后端与界面只相信上报的能力。
 
@@ -704,7 +755,9 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 
 ## 8. 测试与验收
 
-**自动化测试**：命令构建逐项断言且有覆盖禁用项的反例；LeRobot 真实格式的指标行与精确步数重建；TFRecord 读取器；能力矩阵（OS × GPU × 工具链）；作业生命周期（完成 / 失败 / 取消 / 重启中断）；SSE 补发；RUA 循环与预算；数据集发现与录制落盘；评测汇总；各 `403 / 501 / 503` 的错误体。
+**自动化测试**：命令构建逐项断言且有覆盖禁用项的反例；LeRobot 真实格式的指标行与精确步数重建；TFRecord 读取器；能力矩阵（OS × GPU × 工具链 × 两个强化学习后端）；作业生命周期（完成 / 失败 / 取消 / 重启中断）；SSE 补发；RUA 循环与预算；数据集发现与录制落盘；评测汇总；各 `403 / 501 / 503` 的错误体。
+
+强化学习这一线的测试分两层。训练：一个替身的 `scripts/train.py`（认同样的开关、读同样的 `.env`、留同样的目录布局、写同样的指标事件）在**真实的作业管理器**上把整条链走一遍——提交、按迭代出现的指标、检查点、中途取消、失败时说到哪一步。回放：Builder 本身不跑（它要任务的环境），测的是围着它的一切——写给它的脚本与配置、脚本自己的检查函数（对着故意不合格的模型跑）、对它留下的东西做了什么、告诉了页面什么；清单的片段取自一次真实的构建。
 
 **浏览器验收清单**（参照 dive-into-embodied-ai 的在线仿真验收项）：键盘与触屏操纵；松键即停；窗口失焦清零指令；暂停 / 重置；重复加载；加载失败后的重试入口；窄屏布局；浅色与深色。
 
@@ -716,6 +769,7 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 | 一 | 仿真台 → 采集台 → 评测台走一遍 | 示例数据可生成并落盘；浏览器评测给出带对照的结果 |
 | 二 | Ubuntu 提交 SmolVLA 微调 | 曲线步数正确；检查点被识别；Windows 上训练入口禁用且原因可见 |
 | 二 | 配置了 mjlab 的 NVIDIA 机器上提交短训练 | 预热先跑；TensorBoard 指标出现；录像进入媒体列表 |
+| 二 | 没有 NVIDIA 显卡的机器上（mjrl-lab）提交跳跳的短训练，再从最新的检查点构建回放场景包 | 指标按迭代出现、步数对；检查点被识别，最新的旁边有导出；场景包构建成功、读回来核对通过；浏览器里 20 秒一回合 |
 | 三 | Ubuntu 启动 ROS 桥接并发布 `/cmd_vel` | `ws_url` 可连；浏览器中的机器人响应 |
 | 三 | 自然语言指令（预置 / 本地 LLM） | 时间线完整呈现 指令 → 工具调用 → 执行反馈 → 下一步决策；执行来源标注清楚 |
 
@@ -727,20 +781,23 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 | --- | --- | --- |
 | §5.1–5.3 进程模型、配置、环境注册表 | 已实现 | 测试 |
 | §5.4 能力声明（显卡探测覆盖 NVIDIA 与 AMD） | 已实现 | 测试；本机实测 |
-| §5.5–5.8 作业系统、日志归一化、事件流、检查点 | 已实现 | 测试；训练命令行逐个参数对照本机 LeRobot 0.4.4 的源码与帮助 |
-| §5.9 仿真层：场景包格式、ONNX 写入器、三个内置场景、场景的分类 | 已实现 | 测试（139 个通过、4 个另需 onnx）；倒立摆的策略经真实 ONNX Runtime 求值、场景包经 mjswan 自带的读取器解析；机械臂两个场景在原生 MuJoCo 里演练到完成判据成立 |
-| Sim Host（仿真台的内核） | 三个内置场景均已验证：倒立摆；机械臂的逆运动学遥操作、夹爪开合；抓取与双臂叠毛巾两个脚本演示；对话指令的工具 `move` / `hold` / `capture_scene` / `finish`（§5.13）；回合结束停在最后一帧并当场上报 | ZCode 内置浏览器（Chromium），手工操作并读取宿主自己上报的消息；尚无可重跑的自动化测试。逆运动学的控制律另有真实 MuJoCo 下的演练测试，包括实测出来的工作范围 |
-| §4.5「一切可见」的内部视图 | 仿真台的第一块已有：控制回路的实时数字、逆运动学的目标与实际及关节限位、场景文件、正在运行的源码；画面里的目标标记。采集台、训练台、评测台、部署台的内部视图未开始 | ZCode 内置浏览器（Chromium），三个场景手工验证 |
+| §5.5–5.8 作业系统、日志归一化、事件流、检查点 | 已实现 | 测试；训练命令行逐个参数对照本机 LeRobot 0.4.4 的源码与帮助、mjrl-lab 的 `scripts/train.py`；mjrl-lab 那条路在本机真实环境里整链跑通 |
+| §5.9 仿真层：场景包格式、ONNX 写入器、三个内置场景、场景的分类、从任务构建回放场景包 | 已实现 | 测试（198 个通过、4 个另需 onnx）；从任务构建的脚本在本机真实环境里对着 `jumper.tripod` 跑通，构建后的保真度核对通过；倒立摆的策略经真实 ONNX Runtime 求值、场景包经 mjswan 自带的读取器解析；机械臂两个场景在原生 MuJoCo 里演练到完成判据成立 |
+| Sim Host（仿真台的内核） | 三个内置场景均已验证：倒立摆；机械臂的逆运动学遥操作、夹爪开合；抓取与双臂叠毛巾两个脚本演示；对话指令的工具 `move` / `hold` / `capture_scene` / `finish`（§5.13）；回合结束停在最后一帧并当场上报；一个真训练过的强化学习策略（跳跳）按训练时的执行器规律、物理步长与回合长度回放 | ZCode 内置浏览器（Chromium），手工操作并读取宿主自己上报的消息；尚无可重跑的自动化测试。逆运动学的控制律另有真实 MuJoCo 下的演练测试，包括实测出来的工作范围 |
+| §4.5「一切可见」的内部视图 | 仿真台的第一块已有：控制回路的实时数字、逆运动学的目标与实际及关节限位、场景文件、正在运行的源码；画面里的目标标记；训练出来的策略的合约（看到什么、输出什么、怎么变成力、回合与物理、随机了什么、构建时的提醒）。采集台、训练台、评测台、部署台的内部视图未开始 | ZCode 内置浏览器（Chromium），三个场景手工验证 |
 | §4 仿真台的界面 | 第一版已有，是工作台布局：左侧课程树（15 讲与四种分类）、一句话指挥（预置计划）、占满的视口与浮层、链路 / 场景 / 按键三个停靠面板、顶栏与状态栏。按讲次的操作指引与完成校验未开始 | ZCode 内置浏览器（Chromium）：切场景、三句话、演示、下一回合、面板互斥与让位，在 1920×1080、1280×720、1000×700、760×640 四种窗口下看过；手工验证，没有自动化测试 |
 | §4 其余四个台的界面 | 未开始 | |
 | §5.10 仿真代理通道 `/ws/sim` | 未开始 | |
 | §5.11 采集、§5.12 评测 | 未开始 | |
 | §5.13 RUA 的编排、§5.14 ROS 2 桥接、§5.15 WAM、§5.16 远程训练 | 未开始 | |
-| 强化学习（跳跳、MicroDuck）接入 Lab | 未开始；左侧的树里如实标着「待做」 | |
+| 强化学习的训练（mjrl-lab，处理器） | 后端已完成：工具链与探针、能力判定（两个后端）、执行器与分派、检查点；训练台的页面未开始，现在只能从 Python 里提交 | 替身脚本在真实作业管理器上的端到端测试；本机真实环境里整链跑通（120 次迭代 172 秒，5643 个指标点，四个检查点） |
+| 强化学习的回放：跳跳 | 已有：`jumper.tripod` 加一个真训练过的策略 → 场景包 → 浏览器。面板如实写着这个策略站得稳、还跟不上速度指令 | 浏览器里 1000 步 / 20 秒「时间到」、实时 ×1.00；构建后的保真度核对；抓到过一次不保真的场景包并修掉（D14） |
+| 强化学习的回放：MicroDuck | 未开始：要从上游取资产与任务；树里如实标着「待做」 | |
+| 强化学习的训练与回放：mjlab 后端（NVIDIA 显卡） | 待集成验证：代码与测试都有，本机没有 NVIDIA 显卡 | |
 | §6 API 契约与应用装配 | 未开始：后端尚不能作为服务启动 | |
 | 部署到 GitHub Pages | 未开始：目前只能本机运行 | |
 
-真实训练（LeRobot、mjlab）还没有在本平台里端到端跑过。执行器的命令行是对的，但「提交一个作业并训练出检查点」这条链路要等应用装配完成后再验证。
+真实训练里，mjrl-lab（处理器）的一条已经在本平台里端到端跑过：提交作业、训练出检查点、构建回放场景包、在浏览器里回放。LeRobot 与 mjlab 的还没有：执行器的命令行是对的，但「提交一个作业并训练出检查点」这条链路要等应用装配完成后再验证。mjrl-lab 那条也只是后端跑过，训练台的页面还没有。
 
 ## 10. 与微课的对齐
 
@@ -769,7 +826,7 @@ Lab 是微课《RoboOH 具身智能实战》的在线实操环境。课程 15 �
 **两条不在课程主线、但 Lab 必须支持的能力：**
 
 - **逆运动学。** 课程把它归为底座细节、不展开推导。Lab 里它是机械臂遥操作的基础：操作者给捏合点的位置和工具俯仰角，`robooh_ik` 解出关节目标。界面提供关节空间与笛卡尔空间两种操作方式，教程里作为进阶旁支。
-- **强化学习。** 课程以模仿学习为主。Lab 保留强化学习范式：选任务、训练、导出 ONNX、回到浏览器回放并评测——引擎的策略接口正是「状态向量 → ONNX → 关节动作」。用户点名的两个例子是跳跳（Jumper，22 自由度螃蟹机器人）与 MicroDuck。本机已有跳跳的训练仓库 `mjrl-lab`（内置 mjlab 与 rsl_rl，支持纯 CPU 后端，训练环境是 conda 的 `jumper`）和它导出的 11 个策略；MicroDuck 要从上游 mjlab 取资产。两者都还没接入 Lab（2026-12-14）。
+- **强化学习。** 课程以模仿学习为主。Lab 保留强化学习范式：选任务、训练、导出 ONNX、回到浏览器回放并评测——引擎的策略接口正是「状态向量 → ONNX → 关节动作」。用户点名的两个例子是跳跳（Jumper，22 自由度螃蟹机器人）与 MicroDuck。Lab 把它接成两段，各自如实：(1) **训练**有两个后端——mjlab（NVIDIA 显卡）和 mjrl-lab（处理器；本机 `study/jumper` 的仓库，内置 mjlab 与 rsl_rl，训练环境是 conda 的 `jumper`）。后端已完成，本机真实环境里跑通；没有 NVIDIA 显卡的机器也能训练，只是规模小：任务默认 4096 个并行环境，处理器上开 64 个。(2) **回放**把任务连同训练出的策略构建成场景包，浏览器按训练时的样子驱动它。跳跳的 `jumper.tripod` 已有，带着一个处理器上练到第 9499 次迭代的策略——站得稳，还跟不上速度指令（§5.9、D15）。MicroDuck 要从上游取资产与任务，未开始（2026-12-14）。
 
 **术语**按教案的约定：Agent 不译；WAM = World Action Model（世界动作模型）；System 1 叫「动作策略」，技能是把策略封装成能调用的能力；四种范式并列：VLA、WAM、Agent 编排、RUA。
 
