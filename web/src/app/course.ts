@@ -232,6 +232,8 @@ export interface Planned {
   body: { id: string; name: string }
   /** Where it stands. */
   standing: string
+  /** Where it stands once one of its scenes is in the lab: what is still to come. */
+  arrived?: string
 }
 
 export const PLANNED: Planned[] = [
@@ -242,6 +244,8 @@ export const PLANNED: Planned[] = [
     paradigms: ['rl'],
     body: { id: 'jumper', name: '跳跳' },
     standing: 'Lab 还没接入：要有它的场景包，和训练好、导出成 ONNX 的策略。',
+    arrived:
+      '三足步态已经接进来：在 CPU 上训练、导出、回到浏览器里回放，这条路走得通。跳跃、舞蹈、手势还没接：它们的策略靠任务自定义的观测项，构建工具还追踪不了。',
   },
   {
     id: 'microduck',
@@ -325,11 +329,19 @@ const sceneNodes = (refs: SceneRef[], keep: (ref: SceneRef) => boolean): TreeNod
 const ofLesson = (refs: SceneRef[], lesson: Lesson): TreeNode[] =>
   sceneNodes(refs, ({ scene }) => (scene.classification?.lessons ?? []).includes(lesson.number))
 
+const bodiesIn = (refs: SceneRef[]): Set<string> =>
+  new Set(refs.flatMap(({ scene }) => (scene.classification?.body ? [scene.classification.body.id] : [])))
+
+/** A thing still to come, told as it stands: once a scene of its own body is in the lab, by
+ * what is left rather than by what was missing. */
+const asPlanned = (item: Planned, arrived: Set<string>): TreeNode => ({
+  kind: 'planned',
+  item: item.arrived && arrived.has(item.body.id) ? { ...item, standing: item.arrived } : item,
+})
+
 const ofParadigm = (refs: SceneRef[], paradigm: Paradigm): TreeNode[] => [
   ...sceneNodes(refs, ({ scene }) => (scene.classification?.paradigms ?? []).includes(paradigm)),
-  ...PLANNED.filter((item) => item.paradigms.includes(paradigm)).map(
-    (item): TreeNode => ({ kind: 'planned', item }),
-  ),
+  ...PLANNED.filter((item) => item.paradigms.includes(paradigm)).map((item) => asPlanned(item, bodiesIn(refs))),
 ]
 
 /** A branch for every body there is a scene or a plan on, in the order they are first met. */
@@ -346,7 +358,8 @@ function byBody(refs: SceneRef[]): TreeNode[] {
     const body = ref.scene.classification?.body
     if (body) add(body, { kind: 'scene', ref })
   }
-  for (const item of PLANNED) add(item.body, { kind: 'planned', item })
+  const arrived = bodiesIn(refs)
+  for (const item of PLANNED) add(item.body, asPlanned(item, arrived))
   return [...bodies].map(([id, name]): TreeNode => ({ kind: 'branch', id: `body:${id}`, label: name, icon: 'robot', children: under.get(id) ?? [] }))
 }
 
