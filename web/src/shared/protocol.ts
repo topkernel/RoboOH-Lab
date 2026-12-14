@@ -1,0 +1,268 @@
+/**
+ * Messages between the main app, the Sim Host and the backend (design §5.10).
+ *
+ * One set of shapes serves both transports: the main app talks to the Sim Host over
+ * `postMessage`, and the backend talks to it over the `/ws/sim` WebSocket. The Sim Host
+ * accepts the same inbound message from either, so a control can be moved from one path to
+ * the other without a translation layer.
+ *
+ * Who sends what:
+ *   - the app (postMessage):  load, command, play/pause/reset, push, demo, thumbnail, hello
+ *   - the backend (WebSocket): tool_call, eval_start, record_start … plus any of the above
+ *   - the Sim Host: everything else, mirrored to both so each side can show it
+ */
+
+/** What a Sim Host can do *for the scene it has loaded*. The UI trusts only this list. */
+export type SimFeature =
+  | 'keyboard' // the scene declares key → command bindings
+  | 'push' // the scene declares a one-shot disturbance
+  | 'policy' // the scene has at least one controlling policy
+  | 'policy_off' // a physics-only run is possible
+  | 'state' // joint-state telemetry (the RoboOH observation term is in the MDP)
+  | 'episodes' // episode ends are reported (the MDP has terminations)
+  | 'demo' // the scene declares a scripted demonstration
+  | 'record' // episodes can be recorded (state + commands, optionally viewport images)
+  | 'eval' // policies can be evaluated (a policy plus reported episode ends)
+  | 'rua_move' // RUA `move` is executed here (the scene declares what "arms" it has)
+  | 'rua_hold' // RUA `hold` is executed here
+  | 'rua_capture_scene' // RUA `capture_scene` is executed here
+  | 'rua_finish' // RUA `finish` is accepted here
+
+/** One command input a person or an agent can set: an mjswan `"<group>:<input>"` id. */
+export interface CommandInfo {
+  id: string
+  label: string
+  min: number
+  max: number
+  step: number
+  value: number
+}
+
+export interface TerminationInfo {
+  /** The MDP's term name, as a result's `terminated_by` reports it. */
+  name: string
+  /** What it is called on screen: "杆子倾倒". */
+  label: string
+}
+
+/** Everything a bench needs to draw its controls for the scene now in the viewport. */
+export interface LoadedInfo {
+  scene_key: string
+  build_id: string
+  policy_id: string | null
+  policy_name: string | null
+  policy_role: 'policy' | 'manual' | 'none' | null
+  features: SimFeature[]
+  contract: Record<string, unknown>
+  obs_dim: number | null
+  act_dim: number
+  control_hz: number
+  /** How the policy is run: always the WASM build of ONNX Runtime in the browser. */
+  backend: 'wasm'
+  joint_names: string[]
+  commands: CommandInfo[]
+  terminations: TerminationInfo[]
+  reset_summary: string | null
+}
+
+/** One control step, as the RoboOH observation term saw it. */
+export interface TapFrame {
+  tick: number
+  /** Simulation seconds since the episode began (MuJoCo resets its clock with the data). */
+  time: number
+  /** The policy joints' positions and velocities, in the policy's order. */
+  jointPos: number[]
+  jointVel: number[]
+  /** The whole model's state: every joint, a free joint's root pose first. */
+  qpos: number[]
+  qvel: number[]
+  ctrl: number[]
+  /** What the policy was given at this step. */
+  obs: number[]
+  /** The command vector of the scene's command group. */
+  command: number[]
+  /** The policy's output that this step applied. */
+  action: number[]
+}
+
+/** Throttled telemetry (about 10 Hz). */
+export interface SimState {
+  phase: 'running' | 'paused'
+  loading: boolean
+  policy_id: string | null
+  episode: number
+  /** Seconds since the episode began. */
+  episode_time: number
+  /** Control steps since the episode began. */
+  episode_steps: number
+  joint_pos: number[]
+  joint_vel: number[]
+  command: Record<string, number>
+  action: number[]
+  /** Rendered frames per second. */
+  fps: number
+  /** Simulation seconds per wall-clock second over the last window; 1 = real time. */
+  real_time_factor: number
+  /** Which terminations hold right now. */
+  active_terminations: string[]
+}
+
+export interface EpisodeResult {
+  episode: number
+  steps: number
+  duration_s: number
+  /** The termination term's name, or null when the episode ran to its step limit. */
+  terminated_by: string | null
+  label: string | null
+  /** True when no termination fired before the step limit. */
+  survived: boolean
+  /** How far the tracked value got from its limit, for a quick reading of "how close". */
+  final_joint_pos: number[]
+}
+
+export interface EpisodeEnd extends EpisodeResult {
+  policy_id: string | null
+}
+
+/** A recorded episode in RoboOH's raw layout (design §5.11): parallel arrays, one entry per frame. */
+export interface RecordedEpisode {
+  dataset_id: string
+  episode_index: number
+  task: string
+  fps: number
+  steps: number
+  obs_state: number[][]
+  actions: number[][]
+  commands: number[][]
+  /** Wall-clock offset of each frame from the episode's first frame, in ms. */
+  timestamps: number[]
+  /** JPEG data URLs of the viewport, in order; empty when images were off. */
+  images: string[]
+  terminated_by: string | null
+  source: 'sim'
+}
+
+/** ─── inbound: main app or backend → Sim Host ─────────────────────────────────────────── */
+
+interface Correlated {
+  /** Echoed on the reply, so a caller can match it. */
+  request_id?: string
+}
+
+export type ToHost =
+  | (Correlated & { type: 'hello' })
+  | (Correlated & {
+    type: 'load'
+    build_id: string
+    /** Null selects the document's default project and its first scene. */
+    project_id: string | null
+    scene_id: string | null
+    /** A policy id; null loads the scene without one. */
+    policy_id: string | null
+    /** Base path the bundle is served under; default `/sim/<build_id>/`. */
+    base_path?: string
+    /** Seeds the scene's reset randomisation, so a run can be repeated. */
+    seed?: number
+  })
+  | (Correlated & { type: 'command'; command: string; value: number })
+  | (Correlated & { type: 'play' })
+  | (Correlated & { type: 'pause' })
+  | (Correlated & { type: 'reset' })
+  | (Correlated & { type: 'push'; direction?: 1 | -1 })
+  | (Correlated & { type: 'demo'; enabled: boolean })
+  | (Correlated & { type: 'thumbnail' })
+  | (Correlated & {
+    type: 'eval_start'
+    evaluation_id: string
+    episodes: number
+    /** Control steps an episode may run before it counts as survived. */
+    max_steps: number
+    policy_id: string | null
+    seed?: number
+  })
+  | (Correlated & { type: 'eval_cancel'; evaluation_id: string })
+  | (Correlated & {
+    type: 'record_start'
+    dataset_id: string
+    episode_index: number
+    task: string
+    /** Viewport images per second to capture; 0 for state only. */
+    image_fps: number
+    /** Stop on its own after this many episodes; 0 for until told. */
+    max_episodes?: number
+  })
+  | (Correlated & { type: 'record_finish' })
+  | (Correlated & { type: 'record_discard' })
+  | (Correlated & { type: 'record_stop' })
+  | (Correlated & {
+    type: 'tool_call'
+    call_id: string
+    session_id: string
+    name: string
+    arguments: Record<string, unknown>
+    timeout_s: number
+  })
+  | (Correlated & { type: 'ping'; nonce: number })
+
+/** ─── outbound: Sim Host → both ───────────────────────────────────────────────────────── */
+
+export type FromHost =
+  | { type: 'ready'; engine: { name: 'mjswan'; version: string } }
+  /** The backend link came up or went down; without it nothing is recorded anywhere. */
+  | { type: 'backend'; connected: boolean }
+  /** A person pressed a bound key in the viewport (the page hides its "click, then use the arrow keys" hint). */
+  | { type: 'input' }
+  | ({ type: 'loaded' } & LoadedInfo)
+  | {
+    type: 'error'
+    code: string
+    reason: string
+    fix?: string
+    request_id?: string
+  }
+  | ({ type: 'state' } & SimState)
+  | ({ type: 'episode_end' } & EpisodeEnd)
+  | { type: 'thumbnail'; data_url: string; request_id?: string }
+  | ({ type: 'eval_episode'; evaluation_id: string } & EpisodeResult)
+  | {
+    type: 'eval_done'
+    evaluation_id: string
+    episodes: EpisodeResult[]
+    cancelled: boolean
+    error: string | null
+  }
+  | {
+    type: 'record_progress'
+    dataset_id: string
+    episode_index: number
+    frames: number
+    seconds: number
+  }
+  | ({ type: 'record_episode' } & RecordedEpisode)
+  | { type: 'record_done'; dataset_id: string; episodes: number; discarded: number }
+  | {
+    type: 'tool_result'
+    call_id: string
+    session_id: string
+    /** Whether the tool ran and returned without error (not whether the task succeeded). */
+    call_ok: boolean
+    error: string | null
+    source: 'sim'
+    state: Record<string, unknown>
+    feedback: Record<string, unknown>
+    remaining_steps: number | null
+    elapsed_ms: number
+  }
+  | { type: 'pong'; nonce: number }
+
+/** What the Sim Host accepts over the WebSocket: everything, plus the backend's own replies. */
+export type WsToHost = ToHost | (Correlated & { type: 'registered'; endpoint_id: string })
+
+export interface RegisterMessage {
+  type: 'register'
+  scene_key: string
+  build_id: string
+  tools: string[]
+  features: SimFeature[]
+  controls: { command: string; label: string }[]
+}
