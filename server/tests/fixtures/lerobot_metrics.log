@@ -1,0 +1,15 @@
+INFO - step:100 smpl:800 ep:4 epch:0.02 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:200 smpl:2K ep:8 epch:0.03 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:300 smpl:2K ep:12 epch:0.05 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:400 smpl:3K ep:16 epch:0.06 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:500 smpl:4K ep:20 epch:0.08 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:600 smpl:5K ep:24 epch:0.10 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:700 smpl:6K ep:28 epch:0.11 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:800 smpl:6K ep:32 epch:0.13 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:900 smpl:7K ep:36 epch:0.14 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:1K smpl:8K ep:40 epch:0.16 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:1K smpl:9K ep:44 epch:0.18 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:1K smpl:10K ep:48 epch:0.19 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:1K smpl:10K ep:52 epch:0.21 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:1K smpl:11K ep:56 epch:0.22 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500
+INFO - step:2K smpl:12K ep:60 epch:0.24 loss:0.412 grdn:0.500 lr:5.0e-01 updt_s:0.500 data_s:0.500

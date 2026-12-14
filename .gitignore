@@ -233,3 +233,6 @@ web/*.tsbuildinfo
 # Note: the stock template above also ignores any directory named lib/, dist/, build/, env/, var/
 # Scene bundles generated into the front end for engine-only checks
 web/public/sim/
+# The stock template above ignores every *.log. This one is a fixture — LeRobot's own
+# MetricsTracker generated it (server/tests/test_lerobot_parser.py) — and belongs to the tests.
+!server/tests/fixtures/*.log
