@@ -33,27 +33,35 @@ export type Script = (arms: Record<string, ScriptArm>) => Step
 // -- the scenes' numbers, as the backend defines them in sim/so101.py ---------------------------------
 
 /** The table top in an arm's base frame: the base stands 28 cm above it. */
-const TABLE = -0.28
-const HOME: readonly [number, number, number] = [0.22, 0.0, -0.16]
-const HOME_PITCH = 60
+export const TABLE = -0.28
+export const HOME: readonly [number, number, number] = [0.22, 0.0, -0.16]
+export const HOME_PITCH = 60
 /**
  * The way down to, and up from, a grasp: how high the pinch point is above it, and the tool's
  * pitch there. The wrist allows the tool to be vertical only within 2 cm of the table, so it
  * tilts as it rises.
  */
-const SWOOP: readonly (readonly [number, number])[] = [
+export const SWOOP: readonly (readonly [number, number])[] = [
   [0, 90],
   [0.016, 80],
   [0.046, 70],
   [0.078, 60],
 ]
 /** Where the cube is put down. */
-const CUBE_GOAL: readonly [number, number] = [0.21, 0.11]
+export const CUBE_GOAL: readonly [number, number] = [0.21, 0.11]
 
 /** One of the towel's three panels, along x. */
-const PANEL = 0.08
+export const PANEL = 0.08
 /** From a crease to where an end of the towel is pinched. */
-const REACH = PANEL - 0.014
+export const REACH = PANEL - 0.014
+/**
+ * Where the two arms of the fold scene stand in the world: so far apart along x, each facing
+ * the other. As the backend mounts them (`Arm(...)` in `tests/test_arm_scenes.py`).
+ */
+export const FOLD_BASES = {
+  left: { x: -0.26, yaw: 0 },
+  right: { x: 0.26, yaw: Math.PI },
+} as const
 
 // -- the tasks --------------------------------------------------------------------------------------
 

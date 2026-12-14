@@ -212,6 +212,30 @@ input {
   margin-top: 10px;
 }
 
+.bench-bar button,
+.bench-chips button,
+.bench-command button {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.bench-bar button:hover:not(:disabled),
+.bench-chips button:hover:not(:disabled),
+.bench-command button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.bench-bar button:disabled,
+.bench-chips button:disabled,
+.bench-command button:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.6;
+}
+
 .bench-bar button.is-on {
   border-color: var(--accent);
   color: var(--accent);
@@ -287,6 +311,74 @@ input {
   background: var(--bg);
   font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace;
   text-align: center;
+}
+
+.bench-command {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.bench-command input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.bench-command input:focus-visible,
+.bench-bar select:focus-visible,
+.bench-bar button:focus-visible,
+.bench-scene:focus-visible,
+.bench-chips button:focus-visible,
+.bench-command button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.bench-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.bench-timeline {
+  max-height: 420px;
+  padding: 0 0 0 14px;
+  margin: 12px 0 0;
+  overflow: auto;
+  border-left: 2px solid var(--border);
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.bench-timeline li {
+  margin: 0 0 7px;
+  overflow-wrap: anywhere;
+}
+
+.bench-timeline .is-thought {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.bench-timeline .is-call {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.bench-timeline .is-result {
+  color: var(--ok);
+}
+
+.bench-timeline .is-result.is-failed {
+  color: var(--fail);
+}
+
+.bench-timeline .is-note {
+  color: var(--warn);
 }
 
 .app-footer {

@@ -1,5 +1,7 @@
 /**
- * The simulation bench (`design §4.5 ①`): pick a scene, watch it, and drive it.
+ * The simulation bench (`design §4.5 ①`): pick a scene, watch it, drive it, and — until there is
+ * a planner that makes plans up — give it one of a few instructions and watch the tool calls
+ * that carry it out.
  *
  * The viewport is the Sim Host in an iframe; everything this page shows about the scene comes
  * from what the Sim Host reports (design §4.5: "the UI trusts only this list").
@@ -8,7 +10,26 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { SceneMeta } from '../shared/scene'
 import { fetchBuilds, type BuildMeta } from './catalog'
-import { SimClient } from './simClient'
+import { presets, type Preset } from './presets'
+import { SimClient, type ToolResult } from './simClient'
+
+/** One line of the command timeline. */
+type Entry =
+  | { kind: 'thought'; text: string }
+  | { kind: 'call'; name: string; arguments: string }
+  | { kind: 'result'; ok: boolean; text: string }
+  | { kind: 'note'; text: string }
+
+const STOP_REASONS: Record<string, string> = {
+  pose_reached: '到位',
+  stalled: '停滞：手到不了那里',
+  requested_step_budget: '步数用完，还没到',
+  call_timeout: '等待超时',
+  paused: '仿真已暂停',
+  aborted: '中止',
+  native_end: '回合在这里结束',
+  planning_rejected: '没有执行',
+}
 
 const KEYS: Record<string, string> = {
   ArrowLeft: '←',
@@ -20,8 +41,42 @@ const KEYS: Record<string, string> = {
 
 const keyName = (code: string): string => KEYS[code] ?? code.replace(/^Key/, '')
 
+/** What a tool said of itself, in a line. */
+function describe(name: string, result: ToolResult): string {
+  if (!result.call_ok) return `${STOP_REASONS.planning_rejected}：${result.error ?? '原因未说明'}`
+  const feedback = result.feedback
+  // `finish` stops nothing: it is the plan's own account of the episode, which the scene's
+  // end conditions — not the account — say whether it was true.
+  if (name === 'finish') {
+    return `记下第 ${String(feedback.episode)} 回合的结论（${String(feedback.status)}）：${String(feedback.summary)}`
+  }
+  if (name === 'capture_scene') return `拍下画面：${(feedback.cameras as { name: string }[] ?? []).map((c) => c.name).join('、')}`
+  const reason = String(feedback.stop_reason)
+  const head = STOP_REASONS[reason] ?? reason
+  // A hold asked for steps, not for a place: its budget running out is the call ending as asked.
+  if (name === 'hold' && reason === 'requested_step_budget') return `照常走了 ${String(feedback.steps_executed)} 步`
+  if (reason === 'native_end') return `${head}：${String(result.state.terminated_by ?? '—')}`
+  const arms = Object.values((feedback.arms ?? {}) as Record<string, Record<string, unknown>>)
+  if (arms.length === 0) return `${head}（${String(feedback.steps_executed ?? 0)} 步）`
+  const parts = arms.map((arm) => {
+    const where = `${(Number(arm.position_error_m) * 1000).toFixed(1)} 毫米、${(
+      (Number(arm.orientation_error_rad) * 180) /
+      Math.PI
+    ).toFixed(1)}°`
+    const held = arm.held ? `，捏着 ${String(arm.held)}` : ''
+    const opening = arm.opening_status === 'holding' ? `，夹爪合在物体上${held}` : held
+    return `${where}${opening}`
+  })
+  return `${head}：${parts.join('；')}`
+}
+
 /** Whether an episode that ended this way finished its task. A time limit is not a finish. */
 const finished = (endedBy: string | null): boolean => endedBy !== null && endedBy !== 'time_out'
+
+const squeeze = (args: Record<string, unknown> | undefined): string =>
+  JSON.stringify(args ?? {}, (_key, value: unknown) =>
+    typeof value === 'number' ? Math.round(value * 1000) / 1000 : value,
+  )
 
 export function SimBench() {
   const [client] = useState(() => new SimClient())
@@ -33,6 +88,14 @@ export function SimBench() {
   const [failure, setFailure] = useState<string | null>(null)
   const [chosen, setChosen] = useState<{ build: BuildMeta; scene: SceneMeta } | null>(null)
   const [demo, setDemo] = useState(false)
+  const [entries, setEntries] = useState<Entry[]>([])
+  const [busy, setBusy] = useState(false)
+  const [instruction, setInstruction] = useState('')
+  // The timeline follows the plan while it runs; where the reader then leaves it stays.
+  const timeline = useRef<HTMLOListElement>(null)
+  useEffect(() => {
+    if (busy) timeline.current?.scrollTo({ top: timeline.current.scrollHeight })
+  }, [entries, busy])
 
   useEffect(() => {
     fetchBuilds()
@@ -59,10 +122,12 @@ export function SimBench() {
   const state = client.state
   const features = loaded?.features ?? []
   const scene = chosen?.scene ?? null
+  const plans = useMemo(() => presets.filter((plan) => scene && plan.scenes.includes(scene.id)), [scene])
 
   const open = (build: BuildMeta, next: SceneMeta): void => {
     setChosen({ build, scene: next })
     setDemo(false)
+    setEntries([])
     client.load({ build_id: build.id, project_id: next.project_id, scene_id: next.id })
   }
 
@@ -75,6 +140,40 @@ export function SimBench() {
     open(chosen.build, chosen.scene)
     // `open` acts on the client and the state setters, neither of which changes.
   }, [client.ready, chosen, loaded])
+
+  const run = async (plan: Preset): Promise<void> => {
+    setBusy(true)
+    setEntries([])
+    client.send({ type: 'reset' })
+    await new Promise((done) => setTimeout(done, 400))
+    try {
+      await plan.run({
+        call: async (name, args) => {
+          setEntries((list) => [...list, { kind: 'call', name, arguments: squeeze(args) }])
+          const result = await client.call(name, args)
+          setEntries((list) => [...list, { kind: 'result', ok: result.call_ok, text: describe(name, result) }])
+          return result
+        },
+        say: (text) => setEntries((list) => [...list, { kind: 'thought', text }]),
+      })
+    } catch (error) {
+      setEntries((list) => [
+        ...list,
+        { kind: 'note', text: `计划中断：${error instanceof Error ? error.message : String(error)}` },
+      ])
+    }
+    setBusy(false)
+  }
+
+  const submit = (text: string): void => {
+    const wanted = text.replace(/[\s，。！？,.!?]/g, '')
+    const plan = plans.find((candidate) => wanted.includes(candidate.instruction.replace(/\s/g, '')))
+    if (!plan) {
+      setEntries([{ kind: 'note', text: `这一句我还没有对应的计划。现在能做的：「${plans.map((p) => p.instruction).join('」「')}」。` }])
+      return
+    }
+    void run(plan)
+  }
 
   const ended = client.lastEnd
   const internals = client.internalsOpen
@@ -229,6 +328,45 @@ export function SimBench() {
                 </li>
               ))}
             </ul>
+            <h3>用一句话指挥</h3>
+            <p className="bench-muted">
+              这里还没有会自己想办法的 Agent：一句话对应一份事先写好的计划，拆成工具调用发给仿真。
+            </p>
+            <form
+              className="bench-command"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!busy && instruction.trim()) submit(instruction.trim())
+              }}
+            >
+              <input
+                value={instruction}
+                placeholder={`例如：${plans[0]?.instruction ?? '……'}`}
+                onChange={(event) => setInstruction(event.target.value)}
+                aria-label="指令"
+              />
+              <button type="submit" disabled={busy || plans.length === 0}>
+                {busy ? '执行中…' : '执行'}
+              </button>
+            </form>
+            <div className="bench-chips">
+              {plans.map((plan) => (
+                <button key={plan.instruction} type="button" disabled={busy} title={plan.summary} onClick={() => void run(plan)}>
+                  {plan.instruction}
+                </button>
+              ))}
+            </div>
+            <ol ref={timeline} className="bench-timeline" aria-label="决策时间线" aria-live="polite">
+              {entries.map((entry, k) => (
+                <li key={k} className={`is-${entry.kind}${'ok' in entry && !entry.ok ? ' is-failed' : ''}`}>
+                  {entry.kind === 'call'
+                    ? `调用 ${entry.name} ${entry.arguments}`
+                    : entry.kind === 'result'
+                      ? `反馈 ${entry.text}`
+                      : entry.text}
+                </li>
+              ))}
+            </ol>
           </>
         )}
       </aside>

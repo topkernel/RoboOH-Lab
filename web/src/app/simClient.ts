@@ -9,6 +9,8 @@
 
 import type { EpisodeEnd, FromHost, LoadedInfo, SimState, ToHost } from '../shared/protocol'
 
+export type ToolResult = Extract<FromHost, { type: 'tool_result' }>
+
 export interface SimError {
   code: string
   reason: string
@@ -30,7 +32,9 @@ export class SimClient {
   /** Whether the Sim Host's panel over the viewport is open, by whichever hand it was opened. */
   internalsOpen = false
   revision = 0
+  private readonly pending = new Map<string, (result: ToolResult) => void>()
   private readonly listeners = new Set<() => void>()
+  private serial = 0
 
   /** Told whenever something above changed; returns what stops it. */
   subscribe(listener: () => void): () => void {
@@ -87,6 +91,13 @@ export class SimClient {
       case 'internals':
         this.internalsOpen = message.open
         break
+      case 'tool_result': {
+        const resolve = this.pending.get(message.call_id)
+        if (!resolve) return
+        this.pending.delete(message.call_id)
+        resolve(message)
+        break
+      }
       default:
         return
     }
@@ -101,6 +112,24 @@ export class SimClient {
   load(scene: { build_id: string; project_id: string; scene_id: string; policy_id?: string | null }): void {
     const policy = scene.policy_id === undefined ? {} : { policy_id: scene.policy_id }
     this.send({ type: 'load', build_id: scene.build_id, project_id: scene.project_id, scene_id: scene.scene_id, ...policy })
+  }
+
+  /** Runs one of an agent's tools, and answers with what the Sim Host said of it. */
+  call(name: string, args: Record<string, unknown> = {}, timeout_s = 30): Promise<ToolResult> {
+    const call_id = `bench-${++this.serial}`
+    return new Promise((resolve, reject) => {
+      // The Sim Host answers every call, on a timeout of its own. This is for the answer that
+      // never comes — a page reloaded under a plan — so that no plan waits forever.
+      const timer = window.setTimeout(() => {
+        this.pending.delete(call_id)
+        reject(new Error(`等了 ${timeout_s + 5} 秒，没有等到「${name}」的结果`))
+      }, (timeout_s + 5) * 1000)
+      this.pending.set(call_id, (result) => {
+        window.clearTimeout(timer)
+        resolve(result)
+      })
+      this.send({ type: 'tool_call', call_id, session_id: 'bench', name, arguments: args, timeout_s })
+    })
   }
 
   internals(open: boolean): void {
