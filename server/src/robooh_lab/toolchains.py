@@ -28,7 +28,9 @@ from .process import (
 )
 from .settings import IS_WINDOWS, ToolchainSettings
 
-TOOLCHAIN_NAMES = ("lerobot", "mjlab", "mjswan", "ros")
+#: `mjrl` is mjrl-lab (the `jumper` repository): mjlab and rsl_rl with a backend that trains on
+#: a CPU. Its checkout is `project`; its environment, a conda one.
+TOOLCHAIN_NAMES = ("lerobot", "mjlab", "mjswan", "mjrl", "ros")
 
 
 class ToolchainError(RuntimeError):

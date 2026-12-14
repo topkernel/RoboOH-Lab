@@ -62,16 +62,21 @@ def make_capability_service(
     scenes: dict[str, Any] | None = None,
     lerobot_available: bool | None = None,
     mjswan: bool = False,
+    mjlab: bool = True,
+    mjrl: bool = False,
+    mjrl_tasks: list[str] | None = None,
     ros: bool = False,
     backend: str = "cuda",
 ) -> CapabilityService:
     lerobot_ok = lerobot_available if lerobot_available is not None else vla
+    tasks = mjrl_tasks if mjrl_tasks is not None else ["jumper.tripod"]
     probes = {
         "lerobot": const(
             status("lerobot", lerobot_ok, backend=backend if vla else "cpu", peft=False, devices=[])
         ),
-        "mjlab": const(status("mjlab", available=True, gpu_ready=rl)),
+        "mjlab": const(status("mjlab", mjlab, gpu_ready=rl and mjlab)),
         "mjswan": const(status("mjswan", mjswan)),
+        "mjrl": const(status("mjrl", mjrl, cpu_ready=mjrl, tasks=tasks if mjrl else [])),
         "ros": const(status("ros", ros)),
     }
     service = CapabilityService(

@@ -55,6 +55,9 @@ class Capabilities(BaseModel):
     rl_supported: bool
     rl_reason: str
     rl_fix: str | None = None
+    #: The ways there are to train reinforcement learning here, best first: "gpu" is mjlab on an
+    #: NVIDIA GPU, "cpu" is mjrl-lab on the processor.
+    rl_backends: list[str] = Field(default_factory=list)
 
     collect_sim_supported: bool
     collect_sim_reason: str
@@ -136,8 +139,42 @@ def recommend_rl(vram_gb: float | None) -> dict[str, Any] | None:
     return {"num_envs": 64, "note": "显存不足 8GB，只适合很小的验证性训练"}
 
 
+#: A first run on the processor, and what a job there takes when its config says nothing
+#: (jobs/rl.py). Why these numbers: `recommend_rl_cpu`.
+RL_CPU_NUM_ENVS = 64
+RL_CPU_MAX_ITERATIONS = 300
+
+
+def recommend_rl_cpu() -> dict[str, Any]:
+    """A first run on the processor. Measured on a 32-core machine (2026-12-14), 64 environments
+    of `jumper.tripod` at 0.55–0.65 s an iteration: by the hundredth the robot stands through a
+    whole episode (20 s, upright 0.99, never falling); at three hundred the mean reward is still
+    climbing (-4, against 27 at fifteen hundred) and the velocity error has barely moved, so
+    walking takes thousands of iterations, hours on a processor."""
+    return {
+        "backend": "cpu",
+        "num_envs": RL_CPU_NUM_ENVS,
+        "max_iterations": RL_CPU_MAX_ITERATIONS,
+        "note": (
+            "CPU 后端：64 个并行环境，每次迭代约 0.6 秒，300 次约三分钟；"
+            "跳跳约 100 次就能站稳一整个回合（20 秒），要走好得几千次"
+        ),
+    }
+
+
 def _join(parts: list[str]) -> str:
     return "；".join(p for p in parts if p)
+
+
+def _backend_line(name: str, label: str, status: ToolchainStatus, ready: bool) -> str | None:
+    """`mjrl-lab（CPU）：可用，18 个任务`, or why that way cannot train here. None when it is not
+    configured at all, which is no fault of the machine's."""
+    if not status.configured:
+        return None
+    if not ready:
+        return f"{name}（{label}）：{status.reason or '不可用'}"
+    tasks = status.details.get("tasks") or []
+    return f"{name}（{label}）：可用，{len(tasks)} 个任务" if tasks else f"{name}（{label}）：可用"
 
 
 def os_name() -> Literal["linux", "windows", "other"]:
@@ -157,10 +194,11 @@ def build_capabilities(
     llm: RuaLlmInfo,
 ) -> Capabilities:
     linux = os_ == "linux"
-    lerobot = toolchains.get("lerobot") or ToolchainStatus(name="lerobot", reason="未探测")
-    mjlab = toolchains.get("mjlab") or ToolchainStatus(name="mjlab", reason="未探测")
-    mjswan = toolchains.get("mjswan") or ToolchainStatus(name="mjswan", reason="未探测")
-    ros = toolchains.get("ros") or ToolchainStatus(name="ros", reason="未探测")
+    lerobot = toolchains.get("lerobot") or ToolchainStatus(name="lerobot", reason="未探测", configured=False)
+    mjlab = toolchains.get("mjlab") or ToolchainStatus(name="mjlab", reason="未探测", configured=False)
+    mjswan = toolchains.get("mjswan") or ToolchainStatus(name="mjswan", reason="未探测", configured=False)
+    mjrl = toolchains.get("mjrl") or ToolchainStatus(name="mjrl", reason="未探测", configured=False)
+    ros = toolchains.get("ros") or ToolchainStatus(name="ros", reason="未探测", configured=False)
 
     primary = primary_gpu(gpus)
     backend = lerobot.details.get("backend") if lerobot.available else None
@@ -186,18 +224,35 @@ def build_capabilities(
         vla_supported, vla_reason, vla_fix = True, "可用", None
 
     # --- reinforcement learning ----------------------------------------------------------------
+    # Two ways to train: mjlab on an NVIDIA GPU, or mjrl-lab on the processor. Either is enough,
+    # and where both are, the GPU is the one to offer first.
+    gpu_rl = mjlab.available and bool(mjlab.details.get("gpu_ready"))
+    cpu_rl = mjrl.available and bool(mjrl.details.get("cpu_ready"))
+    rl_backends = [name for name, ready in (("gpu", gpu_rl), ("cpu", cpu_rl)) if ready]
+    #: What each configured way to train says for itself, and the first of them that cannot.
+    ways = (
+        (mjlab, "mjlab", "GPU", gpu_rl),
+        (mjrl, "mjrl-lab", "CPU", cpu_rl),
+    )
+    said = [
+        line
+        for line in (_backend_line(name, label, status, ready) for status, name, label, ready in ways)
+        if line
+    ]
+    stuck = next((status for status, _, _, ready in ways if status.configured and not ready), None)
     if not linux:
         rl_supported, rl_reason, rl_fix = False, "训练只在 Ubuntu 上提供", "在 Ubuntu 上启动后端"
-    elif not mjlab.available:
-        rl_supported, rl_reason, rl_fix = False, mjlab.reason or "mjlab 不可用", mjlab.fix
-    elif not mjlab.details.get("gpu_ready"):
+    elif rl_backends:
+        rl_supported, rl_reason, rl_fix = True, _join(said), None
+    elif stuck is not None:
+        # Configured, and neither can train here: their own words, and the first one's way out.
+        rl_supported, rl_reason, rl_fix = False, _join(said), stuck.fix
+    else:
         rl_supported, rl_reason, rl_fix = (
             False,
-            mjlab.reason or "mjlab 的 GPU 后端不可用",
-            mjlab.fix,
+            "mjlab 与 mjrl-lab 都没有配置",
+            "有 NVIDIA 显卡就配置 mjlab；没有就配置 mjrl-lab（[toolchains.mjrl]），它在 CPU 上训练",
         )
-    else:
-        rl_supported, rl_reason, rl_fix = True, "可用", None
 
     # --- collection -----------------------------------------------------------------------------
     if scenes.get("collectible", 0) > 0:
@@ -246,15 +301,23 @@ def build_capabilities(
         )
 
     # --- sim builds -----------------------------------------------------------------------------
+    # A build runs inside the environment that knows the task, with mjswan added to it from the
+    # Lab's own directory (sim/task_build.py), so any one of the three is enough.
+    builders = [
+        name for name, status in (("mjswan", mjswan), ("mjlab", mjlab), ("mjrl", mjrl)) if status.available
+    ]
     if not linux:
         sim_build_supported, sim_build_reason = (
             False,
             "用训练检查点构建场景包只在 Ubuntu 上提供；已有场景包仍可播放",
         )
-    elif mjswan.available:
-        sim_build_supported, sim_build_reason = True, "可用"
+    elif builders:
+        sim_build_supported, sim_build_reason = True, f"可在 {'、'.join(builders)} 环境里构建"
     else:
-        sim_build_supported, sim_build_reason = False, mjswan.reason or "mjswan 环境不可用"
+        sim_build_supported, sim_build_reason = (
+            False,
+            mjswan.reason or "没有一个配置了的环境能构建场景包",
+        )
 
     training_enabled = vla_supported or rl_supported
     training_reason = _join(
@@ -275,6 +338,7 @@ def build_capabilities(
         rl_supported=rl_supported,
         rl_reason=rl_reason,
         rl_fix=rl_fix,
+        rl_backends=rl_backends,
         collect_sim_supported=collect_sim_supported,
         collect_sim_reason=collect_sim_reason,
         collect_real_supported=collect_real_supported,
@@ -294,7 +358,13 @@ def build_capabilities(
         gpus=[gpu.as_dict() for gpu in gpus],
         training_tiers={
             "vla": recommend_vla(primary.vram_gb if primary else None, bool(lerobot.details.get("peft"))),
-            "rl": recommend_rl(primary.vram_gb if primary else None) if rl_supported else None,
+            "rl": (
+                {**recommend_rl(primary.vram_gb if primary else None), "backend": "gpu"}
+                if gpu_rl
+                else recommend_rl_cpu()
+            )
+            if rl_supported
+            else None,
         },
         scenes=scenes,
         toolchains=toolchains,
@@ -362,6 +432,10 @@ class CapabilityService:
 
     def invalidate(self) -> None:
         self._expires = 0.0
+
+    def peek(self) -> Capabilities | None:
+        """The last snapshot as it stands, probing nothing; None before there was one."""
+        return self._cache
 
     async def get(self) -> Capabilities:
         if self._cache is not None and time.monotonic() < self._expires:

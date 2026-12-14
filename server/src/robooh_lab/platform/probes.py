@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -364,9 +365,118 @@ async def probe_ros(toolchain: Toolchain) -> ToolchainStatus:
     )
 
 
+# ---------------------------------------------------------------------------------------------
+# mjrl-lab
+# ---------------------------------------------------------------------------------------------
+#: Read inside the environment. `tasks.registry` registers at import and pulls in neither torch
+#: nor warp, so the task table is cheap to ask for; mujoco and torch are what the native
+#: (CPU) backend runs on.
+_MJRL_PROBE = r"""
+import json, os
+out = {"mjrl": None, "tasks": [], "mujoco": None, "torch": None, "cpu_count": os.cpu_count(), "error": None}
+
+def note(message):
+    out["error"] = (out["error"] + "; " if out["error"] else "") + message
+
+try:
+    import importlib.metadata as m
+    out["mjrl"] = m.version("mjrl-lab")
+except Exception as e:
+    note("mjrl-lab 未安装在该环境中: " + repr(e))
+try:
+    from tasks.registry import list_ids
+    out["tasks"] = sorted(list_ids())
+except Exception as e:
+    note("读不到任务表（tasks.registry）: " + repr(e))
+try:
+    import mujoco
+    out["mujoco"] = mujoco.__version__
+except Exception as e:
+    note("无法导入 mujoco: " + repr(e))
+try:
+    import torch
+    out["torch"] = torch.__version__
+except Exception as e:
+    note("无法导入 torch: " + repr(e))
+print("ROBOOH_PROBE " + json.dumps(out))
+"""
+
+_MJRL_FIX = "按该仓库的 README 建好环境：克隆仓库，在里面创建 conda 环境并 pip install -e ."
+
+
+def _mjrl_checkout(toolchain: Toolchain) -> Path | None:
+    project = toolchain.settings.project
+    return project.expanduser() if project else None
+
+
+async def probe_mjrl(toolchain: Toolchain) -> ToolchainStatus:
+    """Whether mjrl-lab can train here. Its native backend needs mujoco and torch, not a GPU."""
+    early = _unlocated("mjrl", toolchain)
+    if early:
+        return early
+    location = await toolchain.locate()
+    if not location.ok:
+        return ToolchainStatus(name="mjrl", reason=location.reason, fix=location.fix)
+    repo = _mjrl_checkout(toolchain)
+    if repo is None or not repo.is_dir():
+        return ToolchainStatus(
+            name="mjrl",
+            path=str(location.root),
+            available=False,
+            reason="没有指明 mjrl-lab 仓库的根目录",
+            fix="在 robooh.toml 的 [toolchains.mjrl] 中设置 project 指向该仓库",
+        )
+    result = await toolchain.run(["python", "-c", _MJRL_PROBE], timeout=240, cwd=repo)
+    data = _marker_json(result) if result else None
+    if data is None:
+        return ToolchainStatus(
+            name="mjrl",
+            path=str(location.root),
+            available=False,
+            reason=_failure(result) if result else "没有 python",
+            fix=_MJRL_FIX,
+        )
+    if not (data.get("mjrl") and data.get("tasks") and data.get("mujoco") and data.get("torch")):
+        return ToolchainStatus(
+            name="mjrl",
+            path=str(location.root),
+            version=data.get("mjrl"),
+            available=False,
+            reason=data.get("error") or "mjrl-lab 环境不完整（缺任务表、mujoco 或 torch）",
+            fix=_MJRL_FIX,
+            details=data,
+        )
+    return ToolchainStatus(
+        name="mjrl",
+        path=str(location.root),
+        version=data["mjrl"],
+        available=True,
+        details={**data, "cpu_ready": True, "repo": str(repo)},
+    )
+
+
+async def list_mjrl_tasks(toolchain: Toolchain) -> TaskList:
+    """The tasks the checkout registers, by id (`jumper.tripod`, …)."""
+    early = _unlocated("mjrl", toolchain)
+    if early:
+        return TaskList(reason=early.reason)
+    repo = _mjrl_checkout(toolchain)
+    if repo is None or not repo.is_dir():
+        return TaskList(reason="没有指明 mjrl-lab 仓库的根目录")
+    result = await toolchain.run(["python", "-c", _MJRL_PROBE], timeout=240, cwd=repo)
+    data = _marker_json(result) if result else None
+    if data is None:
+        return TaskList(reason=_failure(result) if result else "没有 python")
+    tasks = [task for task in data.get("tasks") or [] if isinstance(task, str)]
+    if not tasks:
+        return TaskList(reason=data.get("error") or "这个仓库没有登记任何任务")
+    return TaskList(available=True, tasks=tasks)
+
+
 PROBES = {
     "lerobot": probe_lerobot,
     "mjlab": probe_mjlab,
     "mjswan": probe_mjswan,
+    "mjrl": probe_mjrl,
     "ros": probe_ros,
 }

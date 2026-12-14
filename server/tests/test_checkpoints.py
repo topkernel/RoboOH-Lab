@@ -90,9 +90,15 @@ async def test_rl_checkpoints_need_their_onnx_and_a_ready_builder(tmp_path: Path
     assert checkpoints[0].replay == {"supported": False, "reason": "该检查点旁没有找到导出的 ONNX 文件"}
     assert checkpoints[1].replay == {"supported": True, "reason": "可用"}
 
-    # Without the mjswan toolchain there is nothing to build a replay bundle with, and the
-    # checkpoint says so in the capability declaration's own words.
-    without = make_capability_service(settings, rl=True, mjswan=False)
+    # A build runs inside the environment that knows the task (mjswan is added to it from the
+    # Lab's own directory), so mjlab alone is enough to build in.
+    in_mjlab = make_capability_service(settings, rl=True, mjswan=False)
+    assert (await in_mjlab.get()).sim_build_supported
+    assert (await in_mjlab.get()).sim_build_reason == "可在 mjlab 环境里构建"
+
+    # With no environment that knows a task there is nothing to build a replay bundle with, and
+    # the checkpoint says so in the capability declaration's own words.
+    without = make_capability_service(settings, rl=True, mjswan=False, mjlab=False)
     manager_without = JobManager(settings, without.registry, without)
     await record(settings, manager_without, "rl_a", JobKind.rl_train, {"task": "Unitree-Go2-Flat-v0"})
     manager_without.get("rl_a").artifacts["run_dir"] = str(run_dir)
