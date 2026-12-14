@@ -236,6 +236,8 @@ interface Seen {
 export class StateTap {
   /** Control steps the policy has run since the Sim Host started. */
   tick = 0
+  /** Observation passes since the Sim Host started, counted whether or not a frame was recorded. */
+  passes = 0
   latest: TapFrame | null = null
   private seen: Seen | null = null
   private readonly listeners = new Set<(frame: TapFrame) => void>()
@@ -249,6 +251,7 @@ export class StateTap {
 
   /** Called by the observation term at every control step, before the policy runs. */
   note(seen: Seen, lastAction: Float32Array, ctrl: Indexable | undefined, nu: number): void {
+    this.passes += 1
     const previous = this.seen
     this.seen = seen
     if (!previous || previous.episode !== seen.episode) return // a reset came between: no action followed
@@ -276,7 +279,9 @@ export const tap = new StateTap()
 export interface EpisodeStart {
   /** Which episode this is since the Sim Host started; the first is 1. */
   episode: number
+  /** The control step, and the observation pass, the episode began at. */
   tick: number
+  pass: number
   /** The joint positions the episode starts from. */
   jointPos: number[]
 }
@@ -299,8 +304,9 @@ export interface ClosedEpisode {
 /**
  * Counts an episode's steps and remembers which RoboOH termination ended it. A reset event
  * term reports starts as they happen; for a scene without one the Sim Host reports them from
- * the engine's own episode counter. Reporting an end to the page is the Sim Host's job: only
- * it can tell a termination's reset from a person pressing "reset".
+ * the engine's own episode counter. A scene may have several reset terms — one per arm, say —
+ * and each of them reports the same start: it is counted once. Reporting an end to the page is
+ * the Sim Host's job: only it can tell a termination's reset from a person pressing "reset".
  */
 export class EpisodeTracker {
   current: EpisodeStart | null = null
@@ -318,13 +324,16 @@ export class EpisodeTracker {
     return this.steps() * this.controlDt
   }
 
-  /** An episode begins from `jointPos`. Called once per reset, by whichever path the scene allows. */
+  /** An episode begins from `jointPos`. Called by whichever path the scene allows, at every reset. */
   noteReset(jointPos: number[]): void {
+    // Every reset term reports within one control step, between two observation passes: a report
+    // in the pass the last one came from is that same reset again.
+    if (this.current && this.current.pass === tap.passes) return
     const previous = this.current
     this.lastClosed = previous
       ? { episode: previous.episode, startTick: previous.tick, endTick: tap.tick, endedBy: this.fired[0] ?? null }
       : null
-    this.current = { episode: (previous?.episode ?? 0) + 1, tick: tap.tick, jointPos }
+    this.current = { episode: (previous?.episode ?? 0) + 1, tick: tap.tick, pass: tap.passes, jointPos }
     this.fired = []
   }
 
@@ -454,8 +463,9 @@ interface ValueRange {
   eitherSide: boolean
 }
 
-/** `[lo, hi]`, or `{ "magnitude": [lo, hi] }` for a value as likely one way as the other. */
+/** A number, `[lo, hi]`, or `{ "magnitude": [lo, hi] }` for a value as likely one way as the other. */
 function rangeOf(spec: unknown, where: string): ValueRange {
+  if (typeof spec === 'number' && Number.isFinite(spec)) return { lo: spec, hi: spec, eitherSide: false }
   const pair = (value: unknown): [number, number] => {
     if (!Array.isArray(value) || value.length !== 2) {
       throw new Error(`robooh_reset_joints：${where} 应写成 [最小值, 最大值]`)
@@ -483,10 +493,11 @@ function rangeOf(spec: unknown, where: string): ValueRange {
  *
  *   { "name": "robooh_reset_joints",
  *     "params": { "position": { "hinge": { "magnitude": [0.05, 0.2] } },
- *                 "velocity": { "slider": [-0.3, 0.3] } } }
+ *                 "velocity": { "slider": [-0.3, 0.3], "wrist_roll": 0.0 } } }
  *
  * A range is uniform within `[lo, hi]`; a `magnitude` range draws the size and then one of
- * the two signs. Runs where the engine already resets: after the physics state is reset,
+ * the two signs; a single number is exactly that value, as the arm scenes write for a servo
+ * that starts at rest. Runs where the engine already resets: after the physics state is reset,
  * before the policy, the actions and the commands are.
  */
 export class ResetJointsEvent {
