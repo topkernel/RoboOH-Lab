@@ -30,7 +30,7 @@ from .builder import Builtin
 from .models import ControlBinding, PolicyMeta, RoboohBuild, SceneMeta
 from .onnx import linear_tanh_model
 
-CARTPOLE_SPEC_VERSION = "8"
+CARTPOLE_SPEC_VERSION = "9"
 
 #: Force limit of the `push` motor in the MJCF; the policy output is scaled by it.
 CARTPOLE_FORCE_LIMIT = 10.0

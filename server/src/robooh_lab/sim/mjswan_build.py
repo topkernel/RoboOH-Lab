@@ -21,7 +21,7 @@ from typing import Any
 from ..checkpoints import CheckpointService
 from ..jobs.executor import Executor, PlanError, Stage
 from ..jobs.models import JobKind, JobPhase, SimBuildConfig
-from .builder import document_summary
+from .builder import document_summary, hold_document
 from .models import PolicyMeta, RoboohBuild, SceneMeta
 from .service import SimService
 
@@ -115,6 +115,8 @@ class SimBuildExecutor(Executor):
             return {}
         # The job's id is the build's id: the output directory was named after it.
         build_id = job_dir.name
+        # An episode built from a checkpoint ends the way the built-in ones do: on its last frame.
+        hold_document(self.sim.builds_dir / build_id / "manifest.json")
         if self.checkpoints is not None:
             try:
                 checkpoint = await self.checkpoints.get(SimBuildConfig.model_validate(config).checkpoint_id)

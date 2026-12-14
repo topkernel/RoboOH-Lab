@@ -24,6 +24,8 @@ from robooh_lab.sim import SimService, builtin
 from robooh_lab.sim.builder import (
     MJCF_ASSET_SUFFIXES,
     document_summary,
+    hold_document,
+    hold_on_termination,
     read_manifest,
     zip_mjz,
 )
@@ -85,6 +87,49 @@ def test_a_new_spec_version_or_a_missing_file_rebuilds(tmp_path: Path, monkeypat
     monkeypatch.setattr(builtin, "CARTPOLE_SPEC_VERSION", "99")
     assert sim.ensure_builtins() == ["builtin_cartpole"]
     assert json.loads((bundle(sim) / "robooh.json").read_text(encoding="utf-8"))["spec_version"] == "99"
+
+
+def test_every_termination_holds_the_episode_on_its_last_frame(tmp_path: Path) -> None:
+    """A finished task stays on screen until a reset: nothing resets it behind the learner's back."""
+    sim = make_sim(tmp_path)
+    sim.ensure_builtins()
+    for name in BUILTINS:
+        for project in read_manifest(bundle(sim, name) / "manifest.json")["projects"]:
+            for scene in project["scenes"]:
+                held = scene["term_defaults"]["terminations"]
+                for mdp in scene["mdps"]:
+                    assert set(held) == set(mdp["terminations"]), (name, scene["id"])
+                    for term in mdp["terminations"]:
+                        assert held[term] == {"on_fire": "freeze"}, (name, scene["id"], term)
+
+
+def test_what_a_scene_sets_for_a_term_is_kept() -> None:
+    scene = {
+        "mdps": [{"terminations": {"placed": {}, "time_out": {}}}, {"terminations": {"placed": {}}}],
+        "term_defaults": {"terminations": {"placed": {"on_fire": {"delay": 1}}}},
+    }
+    hold_on_termination(scene)
+    assert scene["term_defaults"]["terminations"] == {
+        "placed": {"on_fire": {"delay": 1}},
+        "time_out": {"on_fire": "freeze"},
+    }
+
+
+def test_a_document_on_disk_is_held_the_same_way(tmp_path: Path) -> None:
+    """The build of a checkpoint leaves a document mjswan wrote; it ends as the built-in ones do."""
+    path = tmp_path / "manifest.json"
+
+    def write(terminations: dict) -> None:
+        scene = {"id": "s", "mdps": [{"terminations": terminations}]}
+        document = {"format": 11, "projects": [{"id": "p", "scenes": [scene]}]}
+        path.write_text(json.dumps(document), encoding="utf-8")
+
+    write({"fallen": {}})
+    assert hold_document(path)
+    scene = read_manifest(path)["projects"][0]["scenes"][0]
+    assert scene["term_defaults"] == {"terminations": {"fallen": {"on_fire": "freeze"}}}
+    path.unlink()
+    assert not hold_document(path)
 
 
 def test_a_failed_rebuild_leaves_the_old_bundle_in_place(tmp_path: Path, monkeypatch) -> None:

@@ -91,6 +91,9 @@ def write_manifest_bundle(
 ) -> None:
     """Write a complete bundle into `out_dir` (replacing whatever bundle was there)."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    for project in document["projects"]:
+        for scene in project["scenes"]:
+            hold_on_termination(scene)
     atomic_write_text(out_dir / "manifest.json", json.dumps(document, ensure_ascii=False, indent=1))
     atomic_write_text(out_dir / "robooh.json", robooh.model_dump_json(indent=2))
     for project in document["projects"]:
@@ -104,6 +107,32 @@ def write_manifest_bundle(
                 policy_id = policy["id"]
                 if policy_id in policies:
                     (policy_dir / f"{policy_id}.onnx").write_bytes(policies[policy_id])
+
+
+def hold_on_termination(scene: dict[str, Any]) -> None:
+    """Have every termination in a scene hold the episode on its last frame, until a reset.
+
+    mjlab's default is to reset the moment a termination fires, which shows a finished task
+    for no time at all: the towel is folded and, in the same step, flat again. Held, the
+    learner sees what the episode ended on and can open it up before the next one begins.
+    What the scene sets for a term in `term_defaults` is kept.
+    """
+    terms = scene.setdefault("term_defaults", {}).setdefault("terminations", {})
+    for mdp in scene.get("mdps", []):
+        for name in mdp.get("terminations", {}):
+            terms.setdefault(name, {"on_fire": "freeze"})
+
+
+def hold_document(path: Path) -> bool:
+    """`hold_on_termination` for every scene of a document on disk; whether there was one."""
+    document = read_manifest(path)
+    if document is None:
+        return False
+    for project in document["projects"]:
+        for scene in project.get("scenes", []):
+            hold_on_termination(scene)
+    atomic_write_text(path, json.dumps(document, ensure_ascii=False, indent=1))
+    return True
 
 
 def read_manifest(path: Path) -> dict[str, Any] | None:
