@@ -12,6 +12,8 @@
  *    simulate.
  *  - "Let go" and "pause" are different things. Releasing a key sends the command's default
  *    and physics goes on; only `pause` freezes the simulation.
+ *  - An episode starts from where its reset put things. What the keys had moved an arm to is
+ *    forgotten at a reset, as the engine forgets every command.
  *  - Keys count only while the viewport has focus. Losing focus (or the tab being hidden)
  *    releases every key.
  */
@@ -25,11 +27,14 @@ import type {
   ToHost,
   WsToHost,
 } from '../shared/protocol'
-import type { PolicyRole, SceneMeta } from '../shared/scene'
+import type { ControlBinding, PolicyRole, SceneMeta } from '../shared/scene'
+import { armPlugins } from './arms'
 import { fetchJson, loadEngine, loadManifestReader } from './engine'
+import { ikPlugin } from './ik'
 import type {
   ByteSource,
   Catalog,
+  EnginePlugins,
   MjswanEngine,
   MjswanEngineState,
   PolicyInput,
@@ -78,10 +83,18 @@ const byteSource =
     return response.arrayBuffer()
   }
 
-/** The value of the key pressed most recently among those held. */
-const lastHeld = (keys: Map<string, number>): number | undefined => [...keys.values()].at(-1)
+/** What the key pressed most recently among those held does. */
+const lastHeld = (keys: Map<string, ControlBinding>): ControlBinding | undefined => [...keys.values()].at(-1)
 
 const clamp = (value: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, value))
+
+/** The RoboOH terms a scene's manifest may name: those every scene has, and the arm scenes' own. */
+const allPlugins: EnginePlugins = {
+  observations: { ...plugins.observations, ...armPlugins.observations },
+  terminations: { ...plugins.terminations, ...armPlugins.terminations },
+  events: { ...plugins.events, ...armPlugins.events },
+  commands: { ...ikPlugin.commands },
+}
 
 export function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -131,11 +144,15 @@ export class SimHost {
   private commandLimits = new Map<string, [number, number]>()
   /** Values set through messages, by the demo script or by an agent. */
   private base = new Map<string, number>()
-  /** Keys held right now: command → key code → value. */
-  private held = new Map<string, Map<string, number>>()
+  /** Keys held right now: command → key code → what the key does. */
+  private held = new Map<string, Map<string, ControlBinding>>()
+  /** The inputs a key moves on or steps through; a new episode finds them back at their defaults. */
+  private readonly keyed = new Set<string>()
   private pulse: { command: string; value: number; until: number } | null = null
   private pushSign: 1 | -1 = -1
+  /** A demonstration that steps one command input through values. */
   private demo: { nextAt: number; index: number } | null = null
+  private lastFrameAt = 0
 
   // telemetry
   private frames = 0
@@ -311,11 +328,11 @@ export class SimHost {
 
     // `buildScene()` resolves the default policy's bytes; the asked-for one is attached here.
     const sceneInput = await sceneEntry.buildScene()
-    sceneInput.plugins = { ...sceneInput.plugins, ...plugins }
+    sceneInput.plugins = { ...sceneInput.plugins, ...allPlugins }
     const policyInput: PolicyInput | null = policyEntry
       ? await (async () => {
           const built = await policyEntry.build()
-          return { ...built, plugins: { ...built.plugins, ...plugins } }
+          return { ...built, plugins: { ...built.plugins, ...allPlugins } }
         })()
       : null
     sceneInput.policy = policyInput
@@ -353,6 +370,10 @@ export class SimHost {
     this.held.clear()
     this.pulse = null
     this.demo = null
+    this.keyed.clear()
+    for (const control of sceneMeta?.controls ?? []) {
+      if (control.jog || control.toggle) this.keyed.add(control.command)
+    }
     if (!sameScene) engine.play()
 
     const state = engine.getState()
@@ -459,9 +480,22 @@ export class SimHost {
   private resolveCommand(id: string, now: number): number {
     const keys = this.held.get(id)
     const pressed = keys?.size ? lastHeld(keys) : undefined
-    if (pressed !== undefined) return pressed
+    // A jog key moves the input on rather than holding it at a value: where it has got to is in `base`.
+    if (pressed && !pressed.jog) return pressed.value
     if (this.pulse && this.pulse.command === id && now < this.pulse.until) return this.pulse.value
     return this.base.get(id) ?? this.commandDefaults.get(id) ?? 0
+  }
+
+  /** What the jog keys held do over `seconds`: each moves its input on by its rate, within its bounds. */
+  private jog(seconds: number): void {
+    if (!(seconds > 0)) return
+    for (const [id, keys] of this.held) {
+      const binding = keys.size ? lastHeld(keys) : undefined
+      if (!binding?.jog) continue
+      const [lo, hi] = this.commandLimits.get(id) ?? [-Infinity, Infinity]
+      const current = this.base.get(id) ?? this.commandDefaults.get(id) ?? 0
+      this.base.set(id, clamp(current + binding.jog.rate * seconds, lo, hi))
+    }
   }
 
   /**
@@ -508,12 +542,30 @@ export class SimHost {
     const binding = this.meta.controls.find((control) => control.key === event.code)
     if (!binding) return
     event.preventDefault()
-    let keys = this.held.get(binding.command)
-    if (!keys) this.held.set(binding.command, (keys = new Map()))
     // The browser repeats a held key's keydown; only the first press is an input.
-    if (event.repeat || keys.has(event.code)) return
-    keys.set(event.code, binding.value)
+    if (event.repeat) return
+    if (binding.toggle) {
+      this.toggle(binding)
+    } else {
+      let keys = this.held.get(binding.command)
+      if (!keys) this.held.set(binding.command, (keys = new Map()))
+      if (keys.has(event.code)) return
+      keys.set(event.code, binding)
+    }
     this.transport.emitToPage({ type: 'input' })
+  }
+
+  /** A toggle key: on to whichever of its values the input is not closest to. */
+  private toggle(binding: ControlBinding): void {
+    const values = binding.toggle?.values ?? []
+    if (values.length === 0) return
+    const current = this.base.get(binding.command) ?? this.commandDefaults.get(binding.command) ?? 0
+    const nearest = values.reduce((best, value) =>
+      Math.abs(value - current) < Math.abs(best - current) ? value : best,
+    )
+    const [lo, hi] = this.commandLimits.get(binding.command) ?? [-Infinity, Infinity]
+    const next = values[(values.indexOf(nearest) + 1) % values.length] ?? current
+    this.base.set(binding.command, clamp(next, lo, hi))
   }
 
   private onKeyUp = (event: KeyboardEvent): void => {
@@ -540,7 +592,10 @@ export class SimHost {
       this.fpsAt = now
     }
     for (const hook of this.frameHooks) hook(now)
+    const elapsed = Math.min(100, now - this.lastFrameAt) / 1000
+    this.lastFrameAt = now
     if (!this.engine || this.loading) return
+    this.jog(elapsed)
     this.applyCommands(now)
     this.runDemo(now)
     this.watchEpisodes()
@@ -596,6 +651,8 @@ export class SimHost {
     this.lastMdpEpisode = mdp.episode
     const episodeTime = this.lastEpisodeTime
     this.lastEpisodeTime = mdp.time
+    // A new episode begins from where the reset put things.
+    for (const id of this.keyed) this.base.delete(id)
     if (closedNumber < 0) {
       this.activitySeen = mdp.activity.map(activityKey)
       return

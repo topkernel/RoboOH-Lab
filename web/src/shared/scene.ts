@@ -18,14 +18,19 @@ export interface PolicyMeta {
   role: PolicyRole
 }
 
-/** A key that drives one command input while it is held. */
+/** What one key does to one command input. */
 export interface ControlBinding {
   /** `KeyboardEvent.code`, e.g. "ArrowLeft" or "KeyA". */
   key: string
   label: string
   /** `"<group>:<input>"`. */
   command: string
+  /** Held down, the input stays at this value. */
   value: number
+  /** Held down, the input moves on by `rate` units a second instead: 0.1 for an arm's reach in metres. */
+  jog?: { rate: number } | null
+  /** Each press moves the input to the next of these, round: [closed, open] for a gripper. */
+  toggle?: { values: number[] } | null
 }
 
 export interface PushSpec {
@@ -50,32 +55,46 @@ export interface RecordSpec {
   obs_names: string[]
   action_names: string[]
   command_group: string
-  /** What is stored as the action when a person records: their commands, or the policy's output. */
-  action_source: 'command' | 'policy'
+  /**
+   * What is stored as the action when a person records: their commands, the policy's output, or
+   * "ctrl", the servos' targets, as for a teleoperated arm.
+   */
+  action_source: 'command' | 'policy' | 'ctrl'
+  /** With "ctrl": the actuators whose targets are stored, in order. */
+  action_actuators?: string[]
   default_task: string
   /** How "one-click sample data" is produced, when the scene offers it. */
   synthetic?: {
-    /** The policy that demonstrates. */
-    policy_id: string
-    action_source: 'command' | 'policy'
+    /** The policy that demonstrates, or the script that does. */
+    policy_id?: string
+    script?: string
+    action_source?: 'command' | 'policy' | 'ctrl'
+    /** How many episodes a script makes. */
+    episodes?: number
     /** Seconds an episode may run before it is closed as complete. */
-    max_seconds: number
+    max_seconds?: number
     /** How the demonstrating policy is nudged so episodes differ: a command and its range. */
     vary?: { command: string; range: [number, number]; every_s: number }
     task: string
   }
 }
 
-/** One thing a dialogue agent's `move` can address (RUA's `targets[].arm`). */
+/**
+ * One thing a dialogue agent's `move` can address (RUA's `targets[].arm`). A thing on joints has
+ * `joint`, `axes` and one `range`; an arm driven through `robooh_ik` has `kind: "ik"`, a `range`
+ * for each of x, y, z and the tool's pitch, and the `gripper` input that opens and closes it.
+ */
 export interface RuaArm {
-  /** The joint that moves along `axes`; a policy joint's name. */
-  joint: string
-  /** Which pose coordinates this arm uses: ["x"] for a rail, x, y and z for an arm. */
-  axes: string[]
-  /** The command input that carries the target, per axis position. */
+  joint?: string
+  /** Which pose coordinates this thing uses: ["x"] for a rail, x, y and z for an arm. */
+  axes?: string[]
+  /** The command group whose inputs carry the target. */
   command: string
-  /** [min, max] the target is clamped to. */
-  range: [number, number]
+  range: [number, number] | Record<string, [number, number]>
+  kind?: 'ik'
+  /** `"<group>:<input>"`, 0 closed … 1 open. */
+  gripper?: string
+  site?: string
 }
 
 export interface RuaBinding {
@@ -100,10 +119,12 @@ export interface SceneMeta {
   controls: ControlBinding[]
   push: PushSpec | null
   demo: DemoSpec | null
-  reset: { summary: string } | null
+  reset: { summary: string; note?: string } | null
   /** Termination term name → what it is called on screen. */
   terminations: Record<string, string>
   rua: RuaBinding | null
+  /** What the scene leaves out of the physics, in words, to be shown beside the view. */
+  simplifications: string[]
   collectible: boolean
   evaluable: boolean
   control_hz: number | null
