@@ -157,8 +157,8 @@ export type ToHost =
     /** Null selects the document's default project and its first scene. */
     project_id: string | null
     scene_id: string | null
-    /** A policy id; null loads the scene without one. */
-    policy_id: string | null
+    /** A policy id. Left out: the scene's own default policy. Null: the scene without one, physics only. */
+    policy_id?: string | null
     /** Base path the bundle is served under; default `/sim/<build_id>/`. */
     base_path?: string
     /** Seeds the scene's reset randomisation, so a run can be repeated. */

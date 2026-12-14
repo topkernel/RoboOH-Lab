@@ -327,7 +327,9 @@ export class SimHost {
     const sceneEntry = message.scene_id ? this.pick(project.scenes, message.scene_id, '场景') : project.scenes[0]
     if (!sceneEntry) throw new SimHostError('empty_project', `工程「${project.name}」里没有场景`)
     const sceneMeta = sceneDescription(build, project.id, sceneEntry.id)
-    const policyEntry = message.policy_id ? this.pick(sceneEntry.policies, message.policy_id, '策略') : null
+    // Asked for by id; not asked for at all, the scene's own choice; null, none.
+    const asked = message.policy_id === undefined ? (sceneMeta?.default_policy ?? null) : message.policy_id
+    const policyEntry = asked ? this.pick(sceneEntry.policies, asked, '策略') : null
     const described = policyEntry ? sceneMeta?.policies.find((policy) => policy.id === policyEntry.id) : undefined
     const role: PolicyRole | null = policyEntry ? (described?.role ?? 'policy') : null
 

@@ -6,7 +6,8 @@
  *
  *     sim-host.html?build=builtin_cartpole&policy=balance&seed=7
  *
- * With `demo=1` the scene's own demonstration starts as soon as it has loaded.
+ * With `demo=1` the scene's own demonstration starts as soon as it has loaded. The scene runs
+ * its default policy unless `policy=` names another one, or asks for `none`.
  */
 
 import { fetchJson } from './engine'
@@ -62,7 +63,7 @@ if (build) {
       build_id: build,
       project_id: params.get('project'),
       scene_id: params.get('scene'),
-      policy_id: params.get('policy'),
+      ...(params.has('policy') ? { policy_id: params.get('policy') === 'none' ? null : params.get('policy') } : {}),
       ...(params.has('seed') && Number.isFinite(seed) ? { seed } : {}),
     },
     'app',
