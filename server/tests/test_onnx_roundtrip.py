@@ -21,7 +21,7 @@ def expected_action(policy_id: str, obs: list[float]) -> float:
     k = builtin.CARTPOLE_POSITION_GAIN
     bias = {
         "balance": k * (pos - target) + 5.615302 * angle + 0.580738 * vel + 1.315761 * ang_vel + push,
-        "manual": push,
+        "manual": push + builtin.CARTPOLE_MANUAL_PULL * (target - pos),
         "none": 0.0,
     }[policy_id]
     return math.tanh(bias)
@@ -90,6 +90,10 @@ def test_the_controller_regulates_to_its_target():
     is the non-minimum-phase business of an inverted pendulum; the closed loop was checked in
     MuJoCo, see the module docstring.)"""
     assert builtin.CARTPOLE_WEIGHTS[5] == -builtin.CARTPOLE_WEIGHTS[0]
+    # The manual policy looks at the position alone, and the other way round: it pulls towards
+    # the target, where the balancing one first pushes away from it to lean the pole.
+    assert builtin.CARTPOLE_MANUAL_WEIGHTS[5] == -builtin.CARTPOLE_MANUAL_WEIGHTS[0]
+    assert [w != 0.0 for w in builtin.CARTPOLE_MANUAL_WEIGHTS] == [True, False, False, False, True, True]
     assert expected_action("balance", [0.7, 0.0, 0.0, 0.0, 0.0, 0.7]) == pytest.approx(0.0, abs=1e-7)
     for shift in (-1.0, 0.25, 0.9):
         for obs in OBSERVATIONS:

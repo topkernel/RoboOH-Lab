@@ -8,6 +8,7 @@ scripts live in the front end (`sim-host/scripts.ts`) and are named in each scen
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from .builder import Builtin
@@ -93,6 +94,49 @@ def _policy_entry(mdp: str, joints: list[str], obs_dim: int) -> dict[str, Any]:
     }
 
 
+#: How fast the keys move an arm's pinch point, in metres a second (30 degrees a second for
+#: the tool's pitch).
+KEY_REACH_RATE = 0.10
+KEY_PITCH_RATE = 30
+
+
+def _keys(arm: Arm) -> list[ControlBinding]:
+    """The keys that move one arm's pinch point.
+
+    They move it the way the scene's camera shows the table — azimuth 90, so +x is to the right
+    of the view and +y away from the viewer — which is the arm's own x and y only while the arm
+    faces +x. An arm turned round to face the table's other side, as the fold's right arm is,
+    has to be driven the other way on both axes, or "→" would send its hand to the left.
+    """
+
+    def on_base(world: tuple[float, float]) -> tuple[str, float]:
+        """The arm-frame axis a direction of the world runs along, and its sign there."""
+        turned = (
+            math.cos(arm.yaw) * world[0] + math.sin(arm.yaw) * world[1],
+            -math.sin(arm.yaw) * world[0] + math.cos(arm.yaw) * world[1],
+        )
+        along_x = abs(turned[0]) > abs(turned[1])
+        return ("x" if along_x else "y"), math.copysign(1.0, turned[0] if along_x else turned[1])
+
+    command = arm.arm_command
+    sideways, right = on_base((1.0, 0.0))
+    depth, away = on_base((0.0, 1.0))
+
+    def jog(key: str, label: str, axis: str, rate: float) -> ControlBinding:
+        return ControlBinding(key=key, label=label, command=f"{command}:{axis}", jog={"rate": rate})
+
+    return [
+        jog("ArrowRight", "向右移", sideways, right * KEY_REACH_RATE),
+        jog("ArrowLeft", "向左移", sideways, -right * KEY_REACH_RATE),
+        jog("KeyW", "伸向远处", depth, away * KEY_REACH_RATE),
+        jog("KeyS", "伸向近处", depth, -away * KEY_REACH_RATE),
+        jog("ArrowUp", "抬高", "z", KEY_REACH_RATE),
+        jog("ArrowDown", "降低", "z", -KEY_REACH_RATE),
+        jog("KeyD", "手腕竖直", "pitch", KEY_PITCH_RATE),
+        jog("KeyA", "手腕放平", "pitch", -KEY_PITCH_RATE),
+    ]
+
+
 # -- the pick -------------------------------------------------------------------------------------
 
 
@@ -163,14 +207,7 @@ def pick_build() -> Builtin:
         default_policy="teleop",
         manual_policy="teleop",
         controls=[
-            ControlBinding(key="ArrowRight", label="向右伸", command="arm:x", jog={"rate": 0.10}),
-            ControlBinding(key="ArrowLeft", label="向左收", command="arm:x", jog={"rate": -0.10}),
-            ControlBinding(key="KeyW", label="伸向远处", command="arm:y", jog={"rate": 0.10}),
-            ControlBinding(key="KeyS", label="伸向近处", command="arm:y", jog={"rate": -0.10}),
-            ControlBinding(key="ArrowUp", label="抬高", command="arm:z", jog={"rate": 0.10}),
-            ControlBinding(key="ArrowDown", label="降低", command="arm:z", jog={"rate": -0.10}),
-            ControlBinding(key="KeyD", label="手腕竖直", command="arm:pitch", jog={"rate": 30}),
-            ControlBinding(key="KeyA", label="手腕放平", command="arm:pitch", jog={"rate": -30}),
+            *_keys(arm),
             ControlBinding(
                 key="Space", label="夹爪 开 / 合", command="grip:opening", toggle={"values": [0.0, 0.9]}
             ),
@@ -256,7 +293,7 @@ def pick_build() -> Builtin:
 
 def fold_build() -> Builtin:
     left = Arm("left_", (-0.26, 0.0, 0.0), 0.0)
-    right = Arm("right_", (0.26, 0.0, 0.0), 3.141592653589793)
+    right = Arm("right_", (0.26, 0.0, 0.0), math.pi)
     arms = (left, right)
     # Each arm pinches near the outer end of its own end panel; both may in principle pinch
     # any panel, so every gripper has a point constraint with each of the three.
@@ -323,16 +360,6 @@ def fold_build() -> Builtin:
             },
         ],
     }
-    keys = (
-        ("ArrowRight", "向右伸", "arm:x", 0.10),
-        ("ArrowLeft", "向左收", "arm:x", -0.10),
-        ("KeyW", "伸向远处", "arm:y", 0.10),
-        ("KeyS", "伸向近处", "arm:y", -0.10),
-        ("ArrowUp", "抬高", "arm:z", 0.10),
-        ("ArrowDown", "降低", "arm:z", -0.10),
-        ("KeyD", "手腕竖直", "arm:pitch", 30),
-        ("KeyA", "手腕放平", "arm:pitch", -30),
-    )
     meta = SceneMeta(
         id="arm101_fold",
         name="双臂叠毛巾",
@@ -348,10 +375,7 @@ def fold_build() -> Builtin:
         default_policy="teleop",
         manual_policy="teleop",
         controls=[
-            *(
-                ControlBinding(key=key, label=label, command=command, jog={"rate": rate})
-                for key, label, command, rate in ((k, text, f"right_{c}", r) for k, text, c, r in keys)
-            ),
+            *_keys(right),
             ControlBinding(
                 key="Space", label="夹爪 开 / 合", command="right_grip:opening", toggle={"values": [0.0, 0.9]}
             ),

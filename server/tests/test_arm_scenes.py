@@ -134,6 +134,17 @@ def test_each_key_drives_an_input_the_scene_declares(name) -> None:
     if name == "fold":
         assert all(key.command.startswith("right_") for key in keys)  # the keyboard drives one arm
 
+    # "→" moves the hand to the right of the view and W away from the viewer whichever way the arm
+    # faces: the fold's right arm is turned round, so its own x and y run the other way.
+    group = "arm" if name == "pick" else "right_arm"
+    facing = {"pick": 1.0, "fold": -1.0}[name]
+    rates = {(key.key, key.command): key.jog["rate"] for key in keys if key.jog}
+    assert rates[("ArrowRight", f"{group}:x")] * facing > 0, "→ must move the hand to the right of the view"
+    assert rates[("ArrowLeft", f"{group}:x")] * facing < 0
+    assert rates[("KeyW", f"{group}:y")] * facing > 0, "W must move the hand away from the viewer"
+    assert rates[("KeyS", f"{group}:y")] * facing < 0
+    assert rates[("ArrowUp", f"{group}:z")] > 0 and rates[("KeyD", f"{group}:pitch")] > 0
+
 
 def test_the_scenes_say_what_they_leave_out() -> None:
     for make in ARM_BUNDLES.values():

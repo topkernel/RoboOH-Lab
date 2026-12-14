@@ -77,7 +77,7 @@ REACH = {"x": (0.08, 0.34), "y": (-0.20, 0.20), "z": (-0.276, -0.04), "pitch": (
 #: Metres per second at which the commanded point moves towards its target.
 IK_SPEED = 0.15
 ARM_CONTROL_DT = 0.02
-ARM_SPEC_VERSION = "1"
+ARM_SPEC_VERSION = "2"
 
 #: The pick scene's cube, and where it may start.
 CUBE_HALF = 0.02

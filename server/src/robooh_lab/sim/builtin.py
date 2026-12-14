@@ -14,6 +14,7 @@ checked in closed loop, exactly as the browser applies it (`tanh(W·x)`, force l
   - policy on,  target ±0.3 … ±1.0 m       all six reached, pole never past 0.18 rad
   - policy on,  ±1.5 m/s shove             recovered from the middle of the track
   - policy on,  3 m/s shove                falls (the controller's documented limit)
+  - arrow keys, 20 random starts and key sequences   0 / 20 falls, each on its final target
 
 Three terms of the scene's MDP are RoboOH plugins, which the Sim Host registers by name:
 the observation (joint state plus the person's commands), the termination (pole past its
@@ -29,7 +30,7 @@ from .builder import Builtin
 from .models import ControlBinding, PolicyMeta, RoboohBuild, SceneMeta
 from .onnx import linear_tanh_model
 
-CARTPOLE_SPEC_VERSION = "7"
+CARTPOLE_SPEC_VERSION = "8"
 
 #: Force limit of the `push` motor in the MJCF; the policy output is scaled by it.
 CARTPOLE_FORCE_LIMIT = 10.0
@@ -45,6 +46,14 @@ CARTPOLE_WEIGHTS = [
     1.0,
     -CARTPOLE_POSITION_GAIN,
 ]
+#: The "manual" policy's weights: a force on "push" as it is, and a pull towards the target of
+#: this many units per metre off it, with nothing for the pole — it does what a beginner would,
+#: and the pole falls.
+CARTPOLE_MANUAL_PULL = 0.5
+CARTPOLE_MANUAL_WEIGHTS = [-CARTPOLE_MANUAL_PULL, 0.0, 0.0, 0.0, 1.0, CARTPOLE_MANUAL_PULL]
+#: How fast the arrow keys slide the target, in metres a second: a tap moves the cart a little,
+#: most of a second's hold takes it to the end of the track.
+CARTPOLE_TARGET_RATE = 1.2
 #: An episode ends, and the scene resets, once the pole leans further than this.
 CARTPOLE_FALL_ANGLE = 0.35
 #: How far the cart may be asked to go (the track itself ends at ±1.2 m).
@@ -123,7 +132,7 @@ CARTPOLE_POLICY_IDS = [
 
 def cartpole_policies() -> dict[str, bytes]:
     weights = [[w] for w in CARTPOLE_WEIGHTS]
-    manual = [[0.0], [0.0], [0.0], [0.0], [1.0], [0.0]]
+    manual = [[w] for w in CARTPOLE_MANUAL_WEIGHTS]
     none = [[0.0] for _ in CARTPOLE_WEIGHTS]
     return {
         "balance": linear_tanh_model(input_name="actor", output_name="action", weights=weights),
@@ -149,7 +158,7 @@ def cartpole_build() -> tuple[RoboohBuild, dict[str, Any], dict[str, bytes]]:
             name="手动（不平衡）",
             role="manual",
             contract=contract,
-            summary="不纠正倾倒，只把你的按键变成推力",
+            summary="不纠正倾倒：只朝你要它去的地方用力，再把你给的力原样加上，杆倒了也不管",
             source={"kind": "builtin", "method": "恒等传递", "license": "MIT"},
         ),
         PolicyMeta(
@@ -160,6 +169,17 @@ def cartpole_build() -> tuple[RoboohBuild, dict[str, Any], dict[str, bytes]]:
             summary="不施加任何控制力，只有物理在起作用",
             source={"kind": "builtin", "method": "零输出", "license": "MIT"},
         ),
+    ]
+    # The arrows take the cart the way they point by sliding the target. A force would not: a
+    # cart shoved one way has to chase its falling pole the other, and runs off the track.
+    controls = [
+        ControlBinding(key=key, label=label, command="drive:target", jog={"rate": way * CARTPOLE_TARGET_RATE})
+        for key, label, way in (
+            ("ArrowLeft", "向左走", -1.0),
+            ("KeyA", "向左走", -1.0),
+            ("ArrowRight", "向右走", 1.0),
+            ("KeyD", "向右走", 1.0),
+        )
     ]
     build = RoboohBuild(
         id="builtin_cartpole",
@@ -182,12 +202,7 @@ def cartpole_build() -> tuple[RoboohBuild, dict[str, Any], dict[str, bytes]]:
                 policies=policies,
                 default_policy="balance",
                 manual_policy="manual",
-                controls=[
-                    ControlBinding(key="ArrowLeft", label="向左推", command="drive:push", value=-1.0),
-                    ControlBinding(key="KeyA", label="向左推", command="drive:push", value=-1.0),
-                    ControlBinding(key="ArrowRight", label="向右推", command="drive:push", value=1.0),
-                    ControlBinding(key="KeyD", label="向右推", command="drive:push", value=1.0),
-                ],
+                controls=controls,
                 push={
                     "command": "drive:push",
                     "value": 1.0,
