@@ -10,7 +10,16 @@ from typing import Any
 import pytest
 
 from robooh_lab.settings import ToolchainSettings
-from robooh_lab.sim.showcase import CONTROLS, JUMPER, SHOWCASES, defaults, jumper_tripod, main
+from robooh_lab.sim.showcase import (
+    CONTROLS,
+    HOW_IT_DOES,
+    JUMPER,
+    SHOWCASES,
+    UNRECORDED,
+    defaults,
+    jumper_tripod,
+    main,
+)
 
 
 def test_the_jumper_scene_is_the_tripod_gait_with_its_keys(tmp_path: Path) -> None:
@@ -48,6 +57,24 @@ def test_a_policy_whose_training_is_undescribed_still_reads_well(tmp_path: Path)
     request = jumper_tripod(python=None, repo=None, policy=tmp_path / "p.onnx")
     assert request.policy_name == "PPO"
     assert request.policy_summary == "用 PPO（rsl_rl）在 mjrl-lab 里训练出来的速度跟踪策略。"
+
+
+def test_how_the_policy_does_is_said_of_the_run_it_was_seen_in(tmp_path: Path) -> None:
+    """What a policy was seen doing is a record of one run, not of the scene: of any other
+    policy the page says it has no record."""
+    seen = jumper_tripod(
+        python=None, repo=None, policy=tmp_path / "p.onnx", step=9499, iterations=9498, num_envs=64
+    )
+    assert seen.scene.description.endswith(HOW_IT_DOES)
+    assert "站得很稳" in seen.scene.description and "按住前进，它几乎原地不动" in seen.scene.description
+    other = jumper_tripod(
+        python=None, repo=None, policy=tmp_path / "p.onnx", step=1500, iterations=1500, num_envs=64
+    )
+    assert other.scene.description.endswith(UNRECORDED) and HOW_IT_DOES not in other.scene.description
+    # The same step of a run with more environments behind it is another policy too.
+    bigger = jumper_tripod(python=None, repo=None, policy=tmp_path / "p.onnx", step=9499, num_envs=1024)
+    assert bigger.scene.description.endswith(UNRECORDED)
+    assert jumper_tripod(python=None, repo=None, policy=None).scene.description.endswith(UNRECORDED)
 
 
 def test_the_command_needs_a_policy_and_knows_its_scenes(capsys: pytest.CaptureFixture[str]) -> None:
