@@ -1,0 +1,310 @@
+/**
+ * The panel that docks beside the rail, one aspect of what goes on under the viewport at a
+ * time: the loop a control step runs, the scene or lesson or thing still to come selected in
+ * the tree, and the keys. Every number is what the Sim Host last reported.
+ */
+
+import type { ReactNode } from 'react'
+import type { EpisodeEnd, LoadedInfo, SimState } from '../shared/protocol'
+import type { SceneMeta } from '../shared/scene'
+import { LESSONS, paradigmName, type Lesson, type Standing, type TreeSelection } from './course'
+import { Close } from './icons'
+
+export type DockTab = 'flow' | 'scene' | 'keys'
+
+export const DOCK_TITLE: Record<DockTab, string> = { flow: '链路', scene: '场景', keys: '按键' }
+
+function Frame({ tab, onClose, children }: { tab: DockTab; onClose(): void; children: ReactNode }) {
+  return (
+    <aside className="dock" aria-label={DOCK_TITLE[tab]}>
+      <header className="panel-head">
+        <h2>{DOCK_TITLE[tab]}</h2>
+        <div className="panel-tools">
+          <button type="button" title="关闭面板" aria-label="关闭面板" onClick={onClose}>
+            <Close />
+          </button>
+        </div>
+      </header>
+      <div className="dock-body">{children}</div>
+    </aside>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="dock-section">
+      <h3>{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+// ── the loop ───────────────────────────────────────────────────────────────────────────────
+
+interface FlowProps {
+  scene: SceneMeta | null
+  loaded: LoadedInfo | null
+  state: SimState | null
+  ended: EpisodeEnd | null
+  onInternals(): void
+  onClose(): void
+}
+
+const step = (name: string, value: string, detail: string) => (
+  <>
+    <li className="flow-node">
+      <i>{name}</i>
+      <div>
+        <b>{value}</b>
+        <span>{detail}</span>
+      </div>
+    </li>
+    <li className="flow-link" aria-hidden="true" />
+  </>
+)
+
+export function FlowPanel({ scene, loaded, state, ended, onInternals, onClose }: FlowProps) {
+  const driven = loaded?.policy_role === 'policy'
+  return (
+    <Frame tab="flow" onClose={onClose}>
+      <p className="muted small">每一个控制步（{loaded?.control_hz ?? '—'} 分之一秒）都走一遍下面五步。</p>
+      <ol className="flow">
+        {step('场景', scene?.name ?? '—', '机器人和它所在的世界')}
+        {step('观测', `${loaded?.obs_dim ?? '—'} 维`, '策略在这一步看到的数字')}
+        {step('策略', driven ? (loaded?.policy_name ?? '已加载') : '没有策略', driven ? '把观测变成动作' : '机器人只受物理约束，和你的按键')}
+        {step('动作', `${loaded?.act_dim ?? '—'} 维`, '策略的回答，或你按出来的指令')}
+        <li className="flow-node">
+          <i>物理</i>
+          <div>
+            <b>{loaded?.control_hz ?? '—'} Hz</b>
+            <span>物理往前走一步</span>
+          </div>
+        </li>
+      </ol>
+      <p className="flow-back muted small">↺ 再判定终止条件：都不成立就回到「观测」。</p>
+
+      <Section title="终止条件">
+        {scene && Object.keys(scene.terminations).length > 0 ? (
+          <ul className="terms">
+            {Object.entries(scene.terminations).map(([name, label]) => (
+              <li key={name} className={state?.active_terminations.includes(name) ? 'is-on' : ''}>
+                <i className="dot" aria-hidden="true" />
+                <span>{label}</span>
+                <code>{name}</code>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted small">这个场景没有终止条件。</p>
+        )}
+      </Section>
+
+      <Section title="此刻的读数">
+        <dl className="readouts">
+          <div>
+            <dt>回合</dt>
+            <dd>{state?.episode ?? '—'}</dd>
+          </div>
+          <div>
+            <dt>步数</dt>
+            <dd>{state?.episode_steps ?? '—'}</dd>
+          </div>
+          <div>
+            <dt>回合时间</dt>
+            <dd>{state ? state.episode_time.toFixed(2) : '—'}</dd>
+            <small>s</small>
+          </div>
+          <div>
+            <dt>帧率</dt>
+            <dd>{state?.fps ?? '—'}</dd>
+            <small>fps</small>
+          </div>
+          <div>
+            <dt>实时</dt>
+            <dd>{state ? `×${state.real_time_factor.toFixed(2)}` : '—'}</dd>
+          </div>
+          <div>
+            <dt>上一回合</dt>
+            <dd className="is-text">{ended ? (ended.label ?? ended.terminated_by ?? '—') : '—'}</dd>
+          </div>
+        </dl>
+      </Section>
+
+      <Section title="再往里看">
+        <p className="muted small">
+          每一步的观测向量、动作向量、指令的值，机械臂每个关节的目标与实际，还有正在运行的代码——都在「看内部」里。
+        </p>
+        <button type="button" className="btn" onClick={onInternals}>
+          打开看内部
+        </button>
+      </Section>
+    </Frame>
+  )
+}
+
+// ── the scene, a lesson, a thing to come ───────────────────────────────────────────────────
+
+const STANDING: Record<Standing, string> = { done: '已经能做。', partly: '能做一部分。', not_begun: '还没开始。' }
+
+interface DetailProps {
+  selection: TreeSelection | null
+  /** Whether the scene the selection names is the one in the viewport. */
+  isShown: boolean
+  onOpen(selection: TreeSelection): void
+  onSelectLesson(lesson: Lesson | undefined): void
+  onClose(): void
+}
+
+export function DetailPanel({ selection, isShown, onOpen, onSelectLesson, onClose }: DetailProps) {
+  const sceneRef = selection?.kind === 'scene' ? selection.ref : null
+  const scene = sceneRef?.scene ?? null
+  const lesson = selection?.kind === 'lesson' ? selection.lesson : null
+  const planned = selection?.kind === 'planned' ? selection.item : null
+  return (
+    <Frame tab="scene" onClose={onClose}>
+      {scene && (
+        <>
+          <h2 className="dock-title">{scene.name}</h2>
+          <div className="tags">
+            <span className="tag">{scene.category}</span>
+            {scene.robot && <span className="tag">{scene.robot}</span>}
+            {scene.license && <span className="tag">{scene.license}</span>}
+          </div>
+          <p>{scene.description}</p>
+          {scene.classification && (
+            <Section title="属于">
+              <div className="tags">
+                {scene.classification.lessons.map((number) => (
+                  <button
+                    key={number}
+                    type="button"
+                    className="tag is-link"
+                    onClick={() => onSelectLesson(LESSONS[number - 1])}
+                  >
+                    第 {number} 讲
+                  </button>
+                ))}
+                {scene.classification.paradigms.map((id) => (
+                  <span key={id} className="tag">
+                    {paradigmName(id)}
+                  </span>
+                ))}
+                <span className="tag">{scene.classification.body.name}</span>
+              </div>
+            </Section>
+          )}
+          <Section title="每个回合从哪里开始">
+            <p>{scene.reset?.summary ?? '—'}</p>
+            {scene.reset?.note && <p className="muted small">{scene.reset.note}</p>}
+          </Section>
+          <Section title="怎样算完成">
+            <ul className="plain">
+              {Object.entries(scene.terminations).map(([name, label]) => (
+                <li key={name}>{label}</li>
+              ))}
+            </ul>
+          </Section>
+          {scene.simplifications.length > 0 && (
+            <Section title="省略了什么">
+              <ul className="plain">
+                {scene.simplifications.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {!isShown && (
+            <button
+              type="button"
+              className="btn btn-run"
+              onClick={() => sceneRef && onOpen({ kind: 'scene', ref: sceneRef })}
+            >
+              在视口里打开
+            </button>
+          )}
+        </>
+      )}
+      {lesson && (
+        <>
+          <span className="eyebrow">第 {lesson.number} 讲</span>
+          <h2 className="dock-title">{lesson.title}</h2>
+          <div className="tags">
+            {lesson.benches.map((bench) => (
+              <span key={bench} className="tag">
+                {bench}
+              </span>
+            ))}
+          </div>
+          <Section title="在 Lab 里要能做的事">
+            <p>{lesson.inLab}</p>
+          </Section>
+          <Section title="Lab 现状">
+            <p>{STANDING[lesson.standing]}</p>
+            <p className="muted small">还缺：{lesson.missing}</p>
+          </Section>
+        </>
+      )}
+      {planned && (
+        <>
+          <span className="eyebrow">还没接入</span>
+          <h2 className="dock-title">{planned.name}</h2>
+          <p>{planned.about}</p>
+          <Section title="属于">
+            <div className="tags">
+              {planned.paradigms.map((id) => (
+                <span key={id} className="tag">
+                  {paradigmName(id)}
+                </span>
+              ))}
+              <span className="tag">{planned.body.name}</span>
+            </div>
+          </Section>
+          <Section title="现状">
+            <p>{planned.standing}</p>
+          </Section>
+        </>
+      )}
+      {!scene && !lesson && !planned && <p className="muted">在左边的树里选一个场景、一讲，或者一项还没接入的东西。</p>}
+    </Frame>
+  )
+}
+
+// ── the keys ───────────────────────────────────────────────────────────────────────────────
+
+const KEYS: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: '空格' }
+const keyName = (code: string): string => KEYS[code] ?? code.replace(/^Key/, '')
+
+export function KeysPanel({ scene, onClose }: { scene: SceneMeta | null; onClose(): void }) {
+  return (
+    <Frame tab="keys" onClose={onClose}>
+      <p className="muted small">要先点一下画面，按键才生效；画面失去焦点时，按着的键会自动松开。</p>
+      {scene && scene.controls.length > 0 ? (
+        <ul className="keys">
+          {scene.controls.map((control) => (
+            <li key={`${control.key}:${control.label}`}>
+              <kbd>{keyName(control.key)}</kbd>
+              <span>{control.label}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">这个场景没有绑定按键。</p>
+      )}
+      <Section title="松手与暂停不是一回事">
+        <p className="small">松开按键只是不再发这条指令，物理照常往前走；「暂停」才会把物理冻住。</p>
+      </Section>
+      <Section title="快捷键">
+        <ul className="keys">
+          <li>
+            <kbd>I</kbd>
+            <span>打开或收起「看内部」</span>
+          </li>
+          <li>
+            <kbd>R</kbd>
+            <span>回合停在最后一帧时，开始下一回合</span>
+          </li>
+        </ul>
+      </Section>
+    </Frame>
+  )
+}
