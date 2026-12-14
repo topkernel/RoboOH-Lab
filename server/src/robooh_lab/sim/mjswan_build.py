@@ -10,7 +10,6 @@ command lines and the bundle that came out are what `sim/task_build.py` records.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -23,11 +22,14 @@ from .models import SceneMeta
 from .service import SimService
 from .task_build import (
     BUILD_ENV,
+    FAILED_MARK,
+    WARNING_MARK,
     TaskBuild,
     TaskImport,
     bundle_metadata,
     ensure_overlay,
     finish_bundle,
+    said_in,
     stage_argv,
     task_body,
 )
@@ -161,6 +163,9 @@ class SimBuildExecutor(Executor):
             )
         ]
 
+    def create_state(self, config: dict[str, Any]) -> dict[str, Any]:
+        return {"notes": [], "warned": [], "reported": {}}
+
     async def finalize(
         self, job_dir: Path, config: dict[str, Any], state: Any, succeeded: bool
     ) -> dict[str, Any]:
@@ -172,30 +177,40 @@ class SimBuildExecutor(Executor):
         document = finish_bundle(build_dir)
         if not document:
             return {}
+        # What the build said of itself, kept with the bundle for the page: what the Builder
+        # and the task warned, and what the script reported at the end.
+        state = state if isinstance(state, dict) else {}
+        notes = list(state.get("notes") or [])
+        said = {"notes": notes} if notes else {}
         try:
             request = await self.request(build_id, SimBuildConfig.model_validate(config))
         except PlanError:
-            return {"build_id": build_id, "url": self.sim.url_for(build_id)}
-        build = bundle_metadata(document, request)
+            return {"build_id": build_id, "url": self.sim.url_for(build_id), **said}
+        build = bundle_metadata(document, request, notes, state.get("reported") or None)
         atomic_write_text(build_dir / "robooh.json", build.model_dump_json(indent=2))
         self.sim.refresh()
-        return {"build_id": build_id, "url": self.sim.url_for(build_id)}
+        return {"build_id": build_id, "url": self.sim.url_for(build_id), **said}
 
     def parse_line(
         self, state: Any, stream: str, line: str, stage_name: str = ""
     ) -> Iterable[dict[str, Any]]:
-        if "ROBOOH_BUILD_OK" in line:
-            return [{"type": "status", "data": {"detail": "build_ok", **_result(line)}}]
-        if line.lstrip().startswith("Traceback (most recent call last)"):
-            return [{"type": "error", "data": {"detail": "traceback", "line": line[-400:]}}]
-        return ()
-
-
-def _result(line: str) -> dict[str, Any]:
-    """What the script reports after its marker, when it is there and readable."""
-    _, _, rest = line.partition("ROBOOH_BUILD_OK")
-    try:
-        data = json.loads(rest)
-    except json.JSONDecodeError:
-        return {}
-    return data if isinstance(data, dict) else {}
+        said = said_in(line)
+        if said is None:
+            if line.lstrip().startswith("Traceback (most recent call last)"):
+                return [{"type": "error", "data": {"detail": "traceback", "line": line[-400:]}}]
+            return ()
+        mark, what = said
+        if mark == WARNING_MARK:
+            text = str(what.get("text", ""))
+            note = f"{what.get('where', '?')}: {text}"
+            # Kept for the bundle once, from the first place that warned it; said every time.
+            if isinstance(state, dict) and text and text not in state.setdefault("warned", []):
+                state["warned"].append(text)
+                state.setdefault("notes", []).append(note)
+            return [{"type": "warning", "data": {"detail": "build_warning", "reason": note}}]
+        if mark == FAILED_MARK:
+            reason = str(what.get("reason") or "")
+            return [{"type": "error", "data": {"detail": "build_failed", "line": reason[-400:]}}]
+        if isinstance(state, dict):
+            state["reported"] = what
+        return [{"type": "status", "data": {"detail": "build_ok", **what}}]

@@ -20,9 +20,11 @@ from .task_build import (
     TaskImport,
     bundle_metadata,
     ensure_overlay,
+    failure_of,
     finish_bundle,
+    reported_of,
     stage_argv,
-    tail_of,
+    warnings_of,
 )
 
 BUILD_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -147,13 +149,12 @@ class SimService:
         document = finish_bundle(staging) if result.returncode == 0 else {}
         if not document:
             shutil.rmtree(staging, ignore_errors=True)
-            why = "超时" if result.timed_out else result.error or tail_of(result.stderr or result.stdout)
             raise SimError(
                 "task_build_failed",
-                f"mjswan 没能从任务「{request.task}」构建场景包：{why}",
+                f"mjswan 没能从任务「{request.task}」构建场景包：{failure_of(result)}",
                 500,
             )
-        build = bundle_metadata(document, request)
+        build = bundle_metadata(document, request, warnings_of(result), reported_of(result))
         atomic_write_text(staging / "robooh.json", build.model_dump_json(indent=2))
         shutil.rmtree(target, ignore_errors=True)
         staging.replace(target)
