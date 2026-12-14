@@ -14,6 +14,9 @@ import pytest
 
 from robooh_lab.sim import so101
 
+#: The most a direction error counts for, in radians, as in the browser's `robooh_ik`.
+TURN_CAP = 0.3
+
 #: Real MuJoCo and NumPy once a rehearsal has asked for them; the helper below uses them.
 mujoco: Any = None
 np: Any = None
@@ -62,11 +65,19 @@ class ArmController:
         ].copy()
 
     def aim(self, local, pitch_deg: float) -> None:
-        """Target the pinch at `local`, in the arm's own base frame, the tool pitched so."""
+        """Target the pinch at `local`, in the arm's own base frame, the tool pitched so.
+
+        The tool tilts in the vertical plane through the base and the goal, as in the browser:
+        a wrist that only flexes falls centimetres short of whatever is off its axis if kept
+        tilting one fixed way.
+        """
         rotation = self.d.xmat[self.base].reshape(3, 3)
         self.goal_pos = self.d.xpos[self.base] + rotation @ np.asarray(local, float)
         pitch = math.radians(pitch_deg)
-        self.goal_axis = rotation @ np.array([math.cos(pitch), 0.0, -math.sin(pitch)])
+        bearing = math.atan2(local[1], local[0])
+        self.goal_axis = rotation @ np.array(
+            [math.cos(pitch) * math.cos(bearing), math.cos(pitch) * math.sin(bearing), -math.sin(pitch)]
+        )
 
     def step(self, dt: float, iterations: int = 4) -> None:
         move = so101.IK_SPEED * dt
@@ -90,7 +101,13 @@ class ArmController:
             p, a = self.fk(self.q)
             mujoco.mj_jacSite(self.m, self.scratch, self.jp, self.jr, self.site)
             J = np.vstack([self.jp[:, self.dadr], 0.25 * self.jr[:, self.dadr]])
-            err = np.concatenate([self.pos - p, 0.25 * np.cross(a, self.goal_axis)])
+            # A direction error counts for at most TURN_CAP, so that a tilt the arm cannot have
+            # where the hand was put does not pull the hand off that place.
+            across = np.cross(a, self.goal_axis)
+            size = float(np.linalg.norm(across))
+            if size > TURN_CAP:
+                across = across * (TURN_CAP / size)
+            err = np.concatenate([self.pos - p, 0.25 * across])
             JJt = J @ J.T + 0.03**2 * np.eye(6)
             dq = J.T @ np.linalg.solve(JJt, err)
             # Centre the joints in their ranges, in the null space of the reach.

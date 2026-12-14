@@ -193,6 +193,8 @@ def test_the_pick_ends_with_the_cube_in_the_goal() -> None:
     assert data.xpos[cube][2] > table + 0.08, "the cube did not come up with the hand"
     ctl.aim([so101.GOAL[0], so101.GOAL[1], table + 0.10], 60)
     run(2.4)
+    over = np.array([so101.GOAL[0], so101.GOAL[1], table + 0.10])
+    assert np.linalg.norm(data.site_xpos[ctl.site] - over) < 0.01, "the hand did not get over the goal"
     swoop(*so101.GOAL, up=False)
     ctl.opening = 0.9
     run(0.8)
@@ -201,6 +203,65 @@ def test_the_pick_ends_with_the_cube_in_the_goal() -> None:
     final = data.xpos[cube]
     assert final[:2] == pytest.approx(so101.GOAL, abs=0.02)
     assert final[2] == pytest.approx(table + so101.CUBE_HALF, abs=0.005), "not resting on the table"
+
+
+def test_the_tool_tilts_towards_where_the_hand_goes() -> None:
+    """A wrist that only flexes falls centimetres short of whatever lies off its axis if the tool is
+    kept tilting one fixed way: tilted towards the goal instead, the same points are reached."""
+    mujoco, np = needs_mujoco()
+    model = load(arm_scenes.pick_build)
+    data = mujoco.MjData(model)
+    arm = so101.Arm()
+    start_home(model, data, arm)
+    ctl = ArmController(model, data, arm, {})
+    table = so101.TABLE_Z
+
+    def reached(local, pitch_deg: float) -> None:
+        ctl.aim(local, pitch_deg)
+        for _ in range(round(3.0 / so101.ARM_CONTROL_DT)):
+            for _ in range(10):
+                mujoco.mj_step(model, data)
+            ctl.step(so101.ARM_CONTROL_DT)
+        assert np.linalg.norm(data.site_xpos[ctl.site] - np.array(local)) < 0.01, f"short of {local}"
+        axis = data.site_xmat[ctl.site].reshape(3, 3)[:, 0]
+        turn = math.acos(float(np.clip(axis @ ctl.goal_axis, -1.0, 1.0)))
+        assert turn < 0.1, f"the tool is {math.degrees(turn):.0f} degrees off at {local}"
+
+    ctl.aim(so101.HOME_POSE[:3], so101.HOME_POSE[3])
+    for _ in range(50):
+        mujoco.mj_step(model, data)
+    # Eleven centimetres to either side, the height the cube is carried at: 3 cm short the other way.
+    reached((0.21, 0.11, table + 0.10), 60)
+    reached((0.21, -0.11, table + 0.10), 60)
+    reached((0.21, 0.17, table + 0.10), 60)
+    # And low over the table, steep: the way a thing is carried across it.
+    reached((0.21, 0.11, table + 0.038), 80)
+
+
+def test_where_the_tilt_cannot_be_had_the_hand_still_goes_where_it_was_put() -> None:
+    """24 cm over the table with the tool pitched 60° is not to be had: the wrist does not bend so.
+    The hand is to go there all the same, as near as the arm manages, and the direction is what
+    gives — not, as it did before the direction error was capped, the hand rising past the point
+    with the tool lying flat, 8.6 cm from where it was put."""
+    mujoco, np = needs_mujoco()
+    model = load(arm_scenes.pick_build)
+    data = mujoco.MjData(model)
+    arm = so101.Arm()
+    start_home(model, data, arm)
+    ctl = ArmController(model, data, arm, {})
+    high = np.array([0.22, 0.0, so101.TABLE_Z + 0.24])
+    ctl.aim(so101.HOME_POSE[:3], so101.HOME_POSE[3])
+    for _ in range(100):
+        mujoco.mj_step(model, data)
+    ctl.aim(high, 60)
+    for _ in range(round(3.0 / so101.ARM_CONTROL_DT)):
+        for _ in range(10):
+            mujoco.mj_step(model, data)
+        ctl.step(so101.ARM_CONTROL_DT)
+    assert np.linalg.norm(data.site_xpos[ctl.site] - high) < 0.04
+    # And the direction is not forgotten: the tool turned most of the way it could.
+    axis = data.site_xmat[ctl.site].reshape(3, 3)[:, 0]
+    assert axis @ ctl.goal_axis > math.cos(math.radians(50))
 
 
 def test_the_fold_ends_with_both_creases_turned_over() -> None:

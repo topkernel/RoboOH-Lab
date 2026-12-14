@@ -14,7 +14,9 @@
  * four damped-least-squares iterations turn it into joint targets, with the joints centred in
  * their ranges wherever the reach leaves room to choose. Targets are given in the arm's own base
  * frame — x ahead, y left, z up, the tool's pitch in degrees, 90 straight down — and carried into
- * the world through the base body's pose.
+ * the world through the base body's pose. The tool tilts in the vertical plane through the base
+ * and the goal: a wrist that only flexes cannot keep tilting one fixed way while the hand goes to
+ * the side, and falls centimetres short of all that is off its axis if asked to.
  */
 
 import { findJoint, findNamed, requireNamed, strings, type MjData, type MjModel, type MujocoModule } from './plugins'
@@ -65,6 +67,12 @@ type Axis = (typeof AXES)[number]
 
 /** How much a radian of tool direction weighs against a metre of position, as in the rehearsal. */
 const ORIENTATION = 0.25
+/**
+ * The most a direction error counts for, in radians. A tilt the arm cannot have where the hand was
+ * put would otherwise pull the hand off that place — asked 12 cm up with the tool pitched 60°, it
+ * rose 20 and lay the tool flat — so past this it is asked for, not insisted on.
+ */
+const TURN_CAP = 0.3
 /** The damping of the least squares, and the most a joint may move in one iteration. */
 const DAMPING = 0.03
 const STEP_LIMIT = 0.25
@@ -225,7 +233,12 @@ export class IkCommand {
       const transposed = transpose(jacobian)
       const normal = multiply(jacobian, transposed)
       for (let k = 0; k < normal.length; k++) normal[k]![k] = (normal[k]![k] ?? 0) + DAMPING * DAMPING
-      const error = [...sub(this.point, current.point), ...scale(cross(current.axis, goal.axis), ORIENTATION)]
+      const turn = cross(current.axis, goal.axis)
+      const size = norm(turn)
+      const error = [
+        ...sub(this.point, current.point),
+        ...scale(size > TURN_CAP ? scale(turn, TURN_CAP / size) : turn, ORIENTATION),
+      ]
       // One elimination serves the error and every column of J: (J Jᵀ + λ²I)⁻¹ [J | e].
       const solved = solve(normal, jacobian.map((row, r) => [...row, error[r] ?? 0]))
       if (!solved) break
@@ -266,9 +279,15 @@ export class IkCommand {
     const z = this.sliders.get('z')?.value ?? 0
     const pitch = (this.sliders.get('pitch')?.value ?? 90) * DEG
     const offset = 9 * this.base
+    // Down and away from the base, as far as the pitch goes: tilted towards where the goal lies.
+    const bearing = Math.atan2(y, x)
     return {
       point: add(vec3(this.data.xpos, 3 * this.base), rotate(this.data.xmat, offset, [x, y, z])),
-      axis: rotate(this.data.xmat, offset, [Math.cos(pitch), 0, -Math.sin(pitch)]),
+      axis: rotate(this.data.xmat, offset, [
+        Math.cos(pitch) * Math.cos(bearing),
+        Math.cos(pitch) * Math.sin(bearing),
+        -Math.sin(pitch),
+      ]),
     }
   }
 
