@@ -26,15 +26,26 @@ from .models import JobKind, JobPhase, RlTrainConfig
 _RUN_DIR = re.compile(r"Logging experiment in directory:\s*(\S+)")
 _ITERATION = re.compile(r"Learning iteration\s+(\d+)\s*/\s*(\d+)")
 #: rsl-rl's per-iteration console lines. TensorBoard is the primary source; these only give
-#: early feedback before the first event file appears, and are best-effort.
+#: early feedback before the first event file appears, and are best-effort. The first two are
+#: rsl_rl's today (watched on 2026-12-14); the others are older printings of the same numbers.
 _STDOUT_SCALARS = (
     (re.compile(r"Mean reward:\s*(-?[\d.]+)"), "train/mean_reward"),
     (re.compile(r"Mean episode length:\s*(-?[\d.]+)"), "train/mean_episode_length"),
-    (re.compile(r"Total timesteps:\s*(-?[\d.]+)"), "perf/total_timesteps"),
-    (re.compile(r"\bFPS:\s*(-?[\d.]+)"), "perf/fps"),
+    (re.compile(r"Total (?:timesteps|steps):\s*(-?[\d.]+)"), "perf/total_timesteps"),
+    (re.compile(r"(?:\bFPS|Steps per second):\s*(-?[\d.]+)"), "perf/fps"),
 )
 _CHECKPOINT = re.compile(r"^model_(\d+)\.pt$")
 _ONNX_STEP = re.compile(r"(\d+)\.onnx$")
+#: An export named after the run it lies in (`2026-12-14_21-13-20.onnx`): the one mjlab's runners
+#: write, beside the checkpoint and again at every save (`_get_export_paths`, mjlab/rl/runner.py).
+#: Its last digits are seconds, not a step — read as a step, "21-13-50" would land on model_50.
+_RUN_EXPORT = re.compile(r"^\d{4}-\d{2}-\d{2}[T_]\d{2}[-:]\d{2}[-:]\d{2}(\.\d+)?\.onnx$")
+#: rsl_rl's logger writes two of its scalars a second time against the seconds elapsed rather than
+#: the iteration: `Train/mean_reward/time` and `Train/mean_episode_length/time` (rsl_rl/utils/
+#: logger.py, read 2026-12-14). The same two numbers on another axis, so they are left out: every
+#: point's step is then an iteration — and a run of 120 iterations that took 164 seconds is not
+#: reported as past its 164th. Reward against time is the per-iteration series, read by timestamp.
+_TIME_AXIS = re.compile(r"/time$")
 
 _ENV = {"PYTHONUNBUFFERED": "1"}
 
@@ -130,6 +141,15 @@ def stage_env(cfg: RlTrainConfig) -> dict[str, str]:
     return env
 
 
+def _export_step(name: str) -> int | None:
+    """The step an export is named for (`model_50.onnx`, `policy_50.onnx`); None when it is not
+    named for one — a run's own export, or a bare `policy.onnx`."""
+    if _RUN_EXPORT.match(name):
+        return None
+    found = _ONNX_STEP.search(name)
+    return int(found.group(1)) if found else None
+
+
 def scan_run(run_dir: Path) -> dict[str, Any]:
     """Checkpoints, exported ONNX files and videos in one mjlab run directory."""
     checkpoints: list[dict[str, Any]] = []
@@ -152,10 +172,9 @@ def scan_run(run_dir: Path) -> dict[str, Any]:
                     }
                 )
             elif path.suffix == ".onnx":
-                digits = _ONNX_STEP.search(path.name)
                 onnx_files.append(
                     {
-                        "step": int(digits.group(1)) if digits else None,
+                        "step": _export_step(path.name),
                         "path": str(path),
                         "size_bytes": path.stat().st_size,
                     }
@@ -166,9 +185,17 @@ def scan_run(run_dir: Path) -> dict[str, Any]:
             else []
         )
     for checkpoint in checkpoints:
-        checkpoint["onnx"] = next(
-            (o["path"] for o in onnx_files if o["step"] == checkpoint["step"]), None
-        ) or (onnx_files[-1]["path"] if len(onnx_files) == 1 and len(checkpoints) == 1 else None)
+        checkpoint["onnx"] = next((o["path"] for o in onnx_files if o["step"] == checkpoint["step"]), None)
+    # The exports not named for a step. A run's own is written again at every save, so it is the
+    # newest checkpoint saved no later than it was; one export beside one checkpoint is that one's.
+    unnamed = [o for o in onnx_files if o["step"] is None]
+    if unnamed and checkpoints:
+        export = max(unnamed, key=lambda o: Path(o["path"]).stat().st_mtime)
+        written = Path(export["path"]).stat().st_mtime
+        saved = [c for c in checkpoints if c["onnx"] is None and Path(c["path"]).stat().st_mtime <= written]
+        owner = saved[-1] if saved else (checkpoints[0] if len(checkpoints) == 1 else None)
+        if owner is not None:
+            owner["onnx"] = export["path"]
     return {"checkpoints": checkpoints, "onnx": onnx_files, "videos": videos}
 
 
@@ -203,6 +230,7 @@ class MjlabTrainExecutor(Executor):
                 phase=JobPhase.warmup,
                 argv=build_warmup_argv(prefix, cfg, job_id=job_id, log_root=log_root),
                 cwd=location.root,
+                toolchain="mjlab",
                 env=env,
                 label="mjlab warm-up (1 iteration)",
             ),
@@ -211,6 +239,7 @@ class MjlabTrainExecutor(Executor):
                 phase=JobPhase.training,
                 argv=build_stage_argv(prefix, cfg, job_id=job_id, log_root=log_root),
                 cwd=location.root,
+                toolchain="mjlab",
                 env=env,
                 label="mjlab train",
             ),
@@ -273,6 +302,8 @@ class MjlabTrainExecutor(Executor):
             scalars, new_offset = read_scalars(path, state.offsets.get(key, 0))
             state.offsets[key] = new_offset
             for scalar in scalars:
+                if _TIME_AXIS.search(scalar.tag):
+                    continue
                 points.append(
                     {
                         "step": scalar.step,
@@ -284,7 +315,8 @@ class MjlabTrainExecutor(Executor):
                 )
         state.scalars_read += len(points)
         if points:
-            state.last_step = max(p["step"] for p in points)
+            # Never behind what the console already counted: the records arrive a moment later.
+            state.last_step = max(state.last_step or 0, *(p["step"] for p in points))
         return ({"type": "metrics", "data": {"points": points}},) if points else ()
 
     async def finalize(

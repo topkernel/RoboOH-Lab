@@ -33,6 +33,9 @@ class Stage:
     phase: JobPhase
     argv: list[str]
     cwd: Path | None = None
+    #: The toolchain whose environment the stage runs in. None is the job kind's own (the
+    #: manager's table); a kind with more than one way to run says which, stage by stage.
+    toolchain: str | None = None
     #: Environment overrides layered on top of the toolchain's own environment.
     env: dict[str, str] = field(default_factory=dict)
     label: str = ""
@@ -44,6 +47,7 @@ class Stage:
             "argv": self.argv,
             "label": self.label,
             "cwd": str(self.cwd) if self.cwd else None,
+            "toolchain": self.toolchain,
             "env": self.env,
         }
 

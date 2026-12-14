@@ -86,6 +86,80 @@ async def test_failing_process_marks_the_job_failed_with_its_exit_code(tmp_path:
     assert any(e.type == "error" for e in manager.log(job.id).since(0))
 
 
+async def test_a_job_that_did_not_get_through_still_records_what_it_left(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    manager = make_manager(settings)
+    # A run that died at iteration five of five thousand may well have saved checkpoints first.
+    failed = await manager.submit(manager.executor_for("dry"), {"lines": 10, "script": "fail"})
+    done = await wait_done(manager, failed.id)
+    assert done.status == JobStatus.failed and done.artifacts.get("simulated") is True
+    stopped = await manager.submit(manager.executor_for("dry"), {"lines": 400, "script": "slow"})
+    await asyncio.sleep(0.3)
+    cancelled = await manager.cancel(stopped.id)
+    assert cancelled.status == JobStatus.cancelled and cancelled.artifacts.get("simulated") is True
+
+
+def manager_with(settings, executor: DryRunExecutor) -> JobManager:
+    caps = make_capability_service(settings)
+    manager = JobManager(settings, caps.registry, caps)
+    manager.register(executor)
+    return manager
+
+
+async def test_a_fault_in_recording_what_it_left_does_not_hide_why_the_job_ended(tmp_path: Path) -> None:
+    class Burning(DryRunExecutor):
+        async def finalize(self, job_dir, config, state, succeeded) -> dict:
+            raise RuntimeError("disk on fire")
+
+    settings = make_settings(tmp_path)
+    manager = manager_with(settings, Burning(settings, None))
+    job = await manager.submit(manager.executor_for("dry"), {"lines": 10, "script": "fail"})
+    done = await wait_done(manager, job.id)
+    assert done.status == JobStatus.failed and "退出码 1" in done.error
+    assert any("disk on fire" in warning for warning in done.warnings)
+
+
+async def test_the_stage_is_read_once_more_after_its_process_ends(tmp_path: Path) -> None:
+    """Records that arrive without a line of output (TensorBoard's) are polled every two seconds
+    while the process lives: a stage that ends in between would lose its last ones."""
+    settings = make_settings(tmp_path)
+
+    class Counting(DryRunExecutor):
+        polls = 0
+
+        async def poll(self, job_dir, state, stage_name: str = ""):
+            self.polls += 1
+            return (
+                {
+                    "type": "metric",
+                    "data": {"step": self.polls, "name": "poll/asked", "value": 1.0, "source": "poll"},
+                },
+            )
+
+    counting = Counting(settings, None)
+    manager = manager_with(settings, counting)
+    # Over in well under two seconds: the poller's first round never comes.
+    job = await manager.submit(counting, {"lines": 1})
+    done = await wait_done(manager, job.id)
+    assert done.status == JobStatus.completed
+    asked = [p for p in read_jsonl(manager.job_dir(done) / "metrics.jsonl") if p["name"] == "poll/asked"]
+    assert len(asked) == counting.polls >= 1 and asked[-1]["step"] == counting.polls
+
+
+async def test_a_reader_that_fails_after_the_stage_ended_does_not_fail_the_stage(tmp_path: Path) -> None:
+    class Torn(DryRunExecutor):
+        async def poll(self, job_dir, state, stage_name: str = ""):
+            raise RuntimeError("torn record")
+
+    settings = make_settings(tmp_path)
+    manager = manager_with(settings, Torn(settings, None))
+    job = await manager.submit(manager.executor_for("dry"), {"lines": 1})
+    done = await wait_done(manager, job.id)
+    assert done.status == JobStatus.completed and done.error is None
+    errors = [e.data for e in manager.log(job.id).since(0) if e.type == "error"]
+    assert len(errors) == 1 and errors[0]["detail"] == "poll" and "torn record" in errors[0]["traceback"]
+
+
 async def test_cancel_stops_the_running_process_quickly(tmp_path: Path) -> None:
     settings = make_settings(tmp_path)
     manager = make_manager(settings)

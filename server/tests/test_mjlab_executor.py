@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
+from conftest import const, make_settings, status
 from robooh_lab.jobs.mjlab import (
     MjlabParseState,
     MjlabTrainExecutor,
@@ -16,8 +19,8 @@ from robooh_lab.jobs.mjlab import (
     stage_env,
 )
 from robooh_lab.jobs.models import JobPhase, RlTrainConfig
-from robooh_lab.settings import Settings
-from robooh_lab.toolchains import ToolchainRegistry
+from robooh_lab.settings import Settings, ToolchainSettings
+from robooh_lab.toolchains import Location, ToolchainRegistry
 from test_tfrecord import event_bytes, record, write
 
 
@@ -115,6 +118,18 @@ async def test_mjlab_poll_reads_new_tensorboard_records(tmp_path: Path) -> None:
         handle.write(record(event_bytes(2, 2.0, [("Loss/value", 0.1)])))
     second = list(await MJLAB.poll(tmp_path, state, "train"))
     assert second[0]["data"]["points"][0]["step"] == 2 and state.last_step == 2
+    # rsl_rl's logger also writes its two train scalars against the seconds elapsed. Watched on a
+    # real run (2026-12-14): 120 iterations that took 164 seconds would read as past their 164th.
+    with open(run_dir / "events.out.tfevents.1", "ab") as handle:
+        handle.write(record(event_bytes(164, 3.0, [("Train/mean_reward/time", 1.6)])))
+        handle.write(record(event_bytes(119, 3.0, [("Train/mean_reward", 1.6)])))
+    third = list(await MJLAB.poll(tmp_path, state, "train"))
+    assert [point["name"] for point in third[0]["data"]["points"]] == ["train/mean_reward"]
+    assert state.last_step == 119
+    # Nor is the count taken back when the console is already further along than the records.
+    ahead = MjlabParseState(run_dir=run_dir, last_step=130)
+    await MJLAB.poll(tmp_path, ahead, "train")
+    assert ahead.last_step == 130
 
 
 def test_mjlab_run_scan_pairs_onnx_with_its_checkpoint(tmp_path: Path) -> None:
@@ -132,6 +147,44 @@ def test_mjlab_run_scan_pairs_onnx_with_its_checkpoint(tmp_path: Path) -> None:
     assert scan_run(tmp_path / "nope") == {"checkpoints": [], "onnx": [], "videos": []}
 
 
+def touch(path: Path, age: float) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x")
+    os.utime(path, (1_000_000 + age, 1_000_000 + age))
+
+
+def test_mjlab_run_scan_knows_the_export_the_runners_really_write(tmp_path: Path) -> None:
+    # The layout both mjlab's and mjrl-lab's runners leave: checkpoints beside one export named
+    # after the run and written again at every save. Its last digits are seconds — here "50",
+    # which is also a step there is a checkpoint for.
+    touch(tmp_path / "model_50.pt", 10)
+    touch(tmp_path / "model_100.pt", 20)
+    touch(tmp_path / "2026-12-14_21-13-50.onnx", 20)
+    found = scan_run(tmp_path)
+    assert found["onnx"] == [
+        {"step": None, "path": str(tmp_path / "2026-12-14_21-13-50.onnx"), "size_bytes": 1}
+    ]
+    assert [(c["step"], c["onnx"]) for c in found["checkpoints"]] == [
+        (50, None),
+        (100, str(tmp_path / "2026-12-14_21-13-50.onnx")),
+    ]
+    # A checkpoint saved after the export was last written has no export of its own.
+    touch(tmp_path / "model_150.pt", 30)
+    assert [c["onnx"] is not None for c in scan_run(tmp_path)["checkpoints"]] == [False, True, False]
+    # mjlab's own stamp carries milliseconds. Of two run-level exports the newest written is the
+    # one that counts, and an export named for a step is that step's own.
+    touch(tmp_path / "2026-12-14_21-13-50.123.onnx", 30)
+    touch(tmp_path / "policy_150.onnx", 30)
+    found = scan_run(tmp_path)
+    named = [(c["step"], Path(c["onnx"]).name if c["onnx"] else None) for c in found["checkpoints"]]
+    assert named == [
+        (50, None),
+        (100, "2026-12-14_21-13-50.123.onnx"),
+        (150, "policy_150.onnx"),
+    ]
+    assert [o["step"] for o in found["onnx"]] == [None, None, 150]
+
+
 def test_job_progress_is_derived_from_the_configured_total() -> None:
     from robooh_lab.jobs.models import Job, JobKind
 
@@ -142,3 +195,31 @@ def test_job_progress_is_derived_from_the_configured_total() -> None:
     job.metrics = {"count": 5, "latest": {}, "last_step": 250}
     assert job.progress == 0.25
     assert JobPhase.warmup.value == "warmup"
+
+
+class FakeMjlab:
+    """Stands in for the `mjlab` toolchain: a project with a python, on a machine with a GPU."""
+
+    name = "mjlab"
+    configured = True
+    settings = ToolchainSettings(kind="uv", project=Path("/somewhere/mjlab"))
+
+    async def locate(self) -> Location:
+        return Location(ok=True, root=Path("/somewhere/mjlab/.venv"))
+
+    def command(self, argv: list[str]) -> list[str]:
+        return ["uv", "run", *argv]
+
+
+async def test_mjlab_stages_say_they_run_in_the_mjlab_environment(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    registry = ToolchainRegistry(settings.toolchains)
+    registry.items["mjlab"] = FakeMjlab()  # type: ignore[assignment]
+    executor = MjlabTrainExecutor(settings, registry)
+    executor.capabilities = SimpleNamespace(
+        get=const(SimpleNamespace(toolchains={"mjlab": status("mjlab", gpu_ready=True)}))
+    )
+    stages = await executor.plan("job_1", RlTrainConfig(task="T").model_dump(), tmp_path / "jobs" / "job_1")
+    assert [stage.name for stage in stages] == ["warmup", "train"]
+    # A job kind with two ways to run says which environment each stage needs.
+    assert {stage.toolchain for stage in stages} == {"mjlab"}

@@ -391,9 +391,12 @@ class JobManager:
                 self._procs.pop(job_id, None)
                 job.exit_code, job.pid = exit_code, None
                 if cancel.is_set():
+                    # Stopped on purpose, perhaps hours in: the checkpoints it saved are still its own.
+                    await self._keep_what_it_left(job, executor, state)
                     self._finish(job, JobStatus.cancelled, "已取消")
                     return
                 if exit_code != 0:
+                    await self._keep_what_it_left(job, executor, state)
                     self._finish(
                         job,
                         JobStatus.failed,
@@ -423,8 +426,22 @@ class JobManager:
             self._tasks.pop(job_id, None)
             self._accepted.pop(job_id, None)
 
+    async def _keep_what_it_left(self, job: Job, executor: Executor, state: Any) -> None:
+        """Record what a job that did not get through left behind, without letting a fault in the
+        executor's reading hide why the job ended."""
+        try:
+            artifacts = await executor.finalize(self.job_dir(job), job.config, state, False)
+        except Exception as exc:
+            job.warnings.append(f"整理作业留下的文件时出错：{exc!r}")
+            return
+        job.artifacts = {**job.artifacts, **(artifacts or {})}
+
     async def _stage_env(self, executor: Executor, stage: Stage) -> dict[str, str]:
-        name = getattr(executor, "toolchain_name", None) or TOOLCHAIN_OF_KIND.get(executor.kind)
+        name = (
+            stage.toolchain
+            or getattr(executor, "toolchain_name", None)
+            or TOOLCHAIN_OF_KIND.get(executor.kind)
+        )
         if name is None:
             return env_with(None, stage.env)
         return await executor.toolchain_env(name, stage.env)
@@ -519,6 +536,16 @@ class JobManager:
                 poller.cancel()
                 flush(force=True)
                 raw.flush()
+        # Records that arrive without a line of output (TensorBoard's) are only read while the
+        # process lives: read once more now that it has stopped, for the last few seconds' worth.
+        try:
+            last = await executor.poll(job_dir, state, stage.name)
+        except Exception:  # a reader's fault must not turn a finished stage into a failed one
+            last = (
+                {"type": "error", "data": {"detail": "poll", "traceback": traceback.format_exc()[-2000:]}},
+            )
+        for event in last:
+            self._handle_event(job, log, metrics_path, event)
         return exit_code if exit_code is not None else -1
 
     def _handle_event(self, job: Job, log: EventLog, metrics_path: Path, event: dict[str, Any]) -> None:
