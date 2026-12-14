@@ -1,0 +1,189 @@
+"""Scene bundles: the registry the four benches pick scenes from."""
+
+from __future__ import annotations
+
+import re
+import shutil
+from pathlib import Path
+from typing import Any
+
+from ..settings import Settings
+from ..store import read_json
+from . import builtin
+from .builder import document_summary, read_manifest, write_manifest_bundle, zip_files
+from .models import RoboohBuild, SceneMeta
+
+BUILD_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+class SimError(Exception):
+    def __init__(self, code: str, reason: str, status_code: int = 400) -> None:
+        super().__init__(reason)
+        self.code, self.reason, self.status_code = code, reason, status_code
+
+
+class SimService:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.builds_dir = settings.data_dir / "sim" / "builds"
+        self._cache: dict[str, RoboohBuild] | None = None
+
+    # -- built-ins -------------------------------------------------------------------------------
+    def ensure_builtins(self) -> list[str]:
+        """Materialise the built-in scenes on first run, and again whenever their spec changes.
+
+        They are generated into the data directory rather than committed, so the repository
+        ships only sources (an MJCF file and a few constants), not build products.
+        """
+        self.builds_dir.mkdir(parents=True, exist_ok=True)
+        written: list[str] = []
+        for bundle in builtin.builtins():
+            build, document = bundle.build, bundle.document
+            target = self.builds_dir / build.id
+            existing = read_json(target / "robooh.json") or {}
+            complete = all(
+                (target / project["id"] / scene["id"] / name).is_file()
+                for project in document["projects"]
+                for scene in project["scenes"]
+                for name in ["scene.mjz", *[f"policy/{p['id']}.onnx" for p in scene["policies"]]]
+            )
+            if existing.get("spec_version") == build.spec_version and complete:
+                continue
+            staging = target.with_name(target.name + ".tmp")
+            shutil.rmtree(staging, ignore_errors=True)
+            write_manifest_bundle(
+                staging,
+                robooh=build,
+                document=document,
+                mjz=zip_files(bundle.mjz, first="scene.xml"),
+                policies=bundle.policies,
+            )
+            shutil.rmtree(target, ignore_errors=True)
+            staging.replace(target)
+            self._cache = None
+            written.append(build.id)
+        return written
+
+    # -- registry --------------------------------------------------------------------------------
+    def refresh(self) -> None:
+        self._cache = None
+
+    def list_builds(self) -> list[RoboohBuild]:
+        if self._cache is None:
+            builds: dict[str, RoboohBuild] = {}
+            if self.builds_dir.is_dir():
+                for path in sorted(self.builds_dir.glob("*/robooh.json")):
+                    try:
+                        build = RoboohBuild.model_validate(read_json(path))
+                    except Exception:
+                        continue
+                    builds[build.id] = build
+            self._cache = builds
+        # Built-ins first, then everything else by name.
+        return sorted(self._cache.values(), key=lambda b: (b.kind != "builtin", b.name))
+
+    def get(self, build_id: str) -> RoboohBuild:
+        if not BUILD_ID.match(build_id):
+            raise SimError("invalid_build_id", "非法的场景包 ID", 404)
+        for build in self.list_builds():
+            if build.id == build_id:
+                return build
+        raise SimError("build_not_found", f"没有这个场景包：{build_id}", 404)
+
+    def build_dir(self, build_id: str) -> Path:
+        self.get(build_id)
+        return self.builds_dir / build_id
+
+    def url_for(self, build_id: str) -> str:
+        return f"/sim/{build_id}/"
+
+    def document(self, build_id: str) -> dict[str, Any] | None:
+        return read_manifest(self.build_dir(build_id) / "manifest.json")
+
+    def scenes(self) -> list[dict[str, Any]]:
+        """Every scene of every bundle, flattened for the pickers."""
+        out: list[dict[str, Any]] = []
+        for build in self.list_builds():
+            document = self.document(build.id) or {}
+            described = {(s["project_id"], s["scene_id"]): s for s in document_summary(document)}
+            for scene in build.scenes:
+                meta = SceneMeta.model_validate(scene).model_dump()
+                doc = described.get((meta["project_id"], meta["id"]), {})
+                out.append(
+                    {
+                        **meta,
+                        "scene_key": f"{build.id}:{meta['project_id']}:{meta['id']}",
+                        "build_id": build.id,
+                        "build_name": build.name,
+                        "kind": build.kind,
+                        "url": self.url_for(build.id),
+                        "control_dt": doc.get("control_dt"),
+                        "document_policies": doc.get("policies", []),
+                    }
+                )
+            # A bundle built by the mjswan Builder may carry scenes our metadata does not describe.
+            for doc_scene in document_summary(document):
+                key = (doc_scene["project_id"], doc_scene["scene_id"])
+                if any((s.project_id, s.id) == key for s in build.scenes):
+                    continue
+                out.append(
+                    {
+                        "id": doc_scene["scene_id"],
+                        "project_id": doc_scene["project_id"],
+                        "name": doc_scene["name"],
+                        "category": "其他",
+                        "description": "",
+                        "policies": [
+                            {
+                                "id": p["id"],
+                                "name": p["name"],
+                                "role": "policy",
+                                "contract": {},
+                                "summary": "",
+                                "source": {},
+                            }
+                            for p in doc_scene["policies"]
+                        ],
+                        "default_policy": next(
+                            (p["id"] for p in doc_scene["policies"] if p["default"]), None
+                        ),
+                        "controls": [],
+                        "push": None,
+                        "demo": None,
+                        "collectible": False,
+                        "evaluable": bool(doc_scene["policies"]),
+                        "control_hz": (
+                            round(1 / doc_scene["control_dt"]) if doc_scene.get("control_dt") else None
+                        ),
+                        "scene_key": f"{build.id}:{doc_scene['project_id']}:{doc_scene['scene_id']}",
+                        "build_id": build.id,
+                        "build_name": build.name,
+                        "kind": build.kind,
+                        "url": self.url_for(build.id),
+                        "control_dt": doc_scene.get("control_dt"),
+                        "document_policies": doc_scene["policies"],
+                        "license": None,
+                        "robot": None,
+                        "source": {"kind": build.kind},
+                        "tutorial": None,
+                        "record": None,
+                    }
+                )
+        return out
+
+    def find_scene(self, scene_key: str) -> dict[str, Any]:
+        for scene in self.scenes():
+            if scene["scene_key"] == scene_key:
+                return scene
+        raise SimError("scene_not_found", f"没有这个场景：{scene_key}", 404)
+
+    def summary(self) -> dict[str, Any]:
+        """Counts the capability declaration needs (design §5.4)."""
+        scenes = self.scenes()
+        return {
+            "total": len(scenes),
+            "builds": len(self.list_builds()),
+            "with_policy": sum(1 for s in scenes if any(p.get("role") == "policy" for p in s["policies"])),
+            "collectible": sum(1 for s in scenes if s["collectible"]),
+            "evaluable": sum(1 for s in scenes if s["evaluable"]),
+        }
