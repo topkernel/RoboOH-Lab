@@ -22,7 +22,7 @@ import type { TapFrame } from '../shared/protocol'
 
 // ── structural views of what the engine hands a term ─────────────────────────────────────
 
-interface Indexable {
+export interface Indexable {
   [index: number]: number
 }
 
@@ -47,6 +47,10 @@ export interface MjModel {
   /** A site's position in its body's frame; an equality constraint's data, 11 numbers each. */
   site_pos: Indexable
   eq_data: Indexable
+  /** Each body's parent, and its pose in the parent's frame — three numbers, then four (w, x, y, z). */
+  body_parentid: Indexable
+  body_pos: Indexable
+  body_quat: Indexable
 }
 
 export interface MjData {

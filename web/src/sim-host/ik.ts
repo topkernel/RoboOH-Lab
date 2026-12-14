@@ -19,7 +19,7 @@
  * the side, and falls centimetres short of all that is off its axis if asked to.
  */
 
-import { findJoint, findNamed, requireNamed, strings, type MjData, type MjModel, type MujocoModule } from './plugins'
+import { findJoint, findNamed, requireNamed, strings, type Indexable, type MjData, type MjModel, type MujocoModule } from './plugins'
 import {
   add,
   at,
@@ -97,6 +97,19 @@ const TURN_CAP = 0.3
 const DAMPING = 0.03
 const STEP_LIMIT = 0.25
 const EPSILON = 1e-5
+/** The goal is shown plain while the hand is further than this from it, faint once it is there. */
+const MARK_BEYOND_M = 0.005
+const MARK_BEYOND_RAD = 0.05
+/** Half the length of the capsule that stands for the tool at the goal, as the scene defines it. */
+const TOOL_HALF = 0.035
+/** Where a marker is put when it is not to be seen: far below the floor. */
+const PARKED: Vec3 = [0, 0, -50]
+
+/** A pair of markers — a bead and a capsule — as bodies of the model. */
+interface Markers {
+  bead: number
+  tool: number
+}
 /** The jaw's angle, in radians, below which it counts as closed on something, and above which as open. */
 const CLOSED_BELOW = 0.2
 const OPEN_ABOVE = 0.9
@@ -132,6 +145,10 @@ export class IkCommand {
   private readonly base: number
   private readonly jaws: number
   private readonly gripper: number
+  /** What shows the goal: the faint pair, for a goal the hand is on, and the amber pair for one it is not. */
+  private readonly markers: Markers[] | null
+  /** The jointed link the markers hang under; their pose is written relative to it. */
+  private readonly link: number
   private readonly grasps: Grasp[]
   private readonly inputs: Records[]
   private readonly sliders = new Map<Axis, { min: number; max: number; value: number }>()
@@ -177,6 +194,8 @@ export class IkCommand {
     this.gripper = findJoint(model, String(config.gripper_joint))
     if (this.gripper < 0) throw new Error(`robooh_ik：模型里没有关节「${String(config.gripper_joint)}」`)
     this.jaws = requireNamed(model, model.name_bodyadr, model.nbody, `${prefix}gripper`, '刚体')
+    this.markers = this.findMarkers(prefix)
+    this.link = this.markers ? (this.model.body_parentid[this.markers[0]?.bead ?? 0] ?? 0) : -1
     this.speed = Number(config.speed) > 0 ? Number(config.speed) : 0.1
     this.closedBelow = config.gripper_closed_below === undefined ? CLOSED_BELOW : Number(config.gripper_closed_below)
     this.openAbove = config.gripper_open_above === undefined ? OPEN_ABOVE : Number(config.gripper_open_above)
@@ -281,6 +300,7 @@ export class IkCommand {
     }
     for (let k = 0; k < this.q.length; k++) this.outputs[k] = this.q[k] ?? 0
     this.manageGrasp()
+    this.markGoal()
   }
 
   dispose(): void {
@@ -331,6 +351,65 @@ export class IkCommand {
    */
   actual(): Pose {
     return { point: vec3(this.data.site_xpos, 3 * this.site), axis: column0(this.data.site_xmat, 9 * this.site) }
+  }
+
+  /** The scene's marker bodies by name, faint pair first, where the model has them; else none. */
+  private findMarkers(prefix: string): Markers[] | null {
+    const body = (suffix: string): number =>
+      findNamed(this.model, this.model.name_bodyadr, this.model.nbody, `${prefix}${suffix}`)
+    const pairs = ['', '_off'].map((suffix): Markers => ({
+      bead: body(`ik_goal${suffix}`),
+      tool: body(`ik_tool${suffix}`),
+    }))
+    return pairs.some((pair) => pair.bead < 0 || pair.tool < 0) ? null : pairs
+  }
+
+  /**
+   * Show where the arm was asked to go: a bead on the goal point, and a capsule for the tool
+   * behind it along the tool's direction. Faint while the hand is on them; amber once it is not,
+   * which is the picture of a goal the arm cannot reach. The other pair is kept out of sight.
+   *
+   * The markers hang under the arm's first link, and what is written is their pose in that
+   * link's frame: where they must sit for the next step to put them at the goal in the world.
+   * (They hang there, and not loose in the world, because the engine's viewer redraws only
+   * bodies with a jointed ancestor; the rest it draws once, where they start.)
+   */
+  private markGoal(): void {
+    const markers = this.markers
+    if (!markers || this.link < 0) return
+    const goal = this.goal()
+    const { point, axis } = this.error()
+    const shown = point > MARK_BEYOND_M || axis > MARK_BEYOND_RAD ? 1 : 0
+    // The tool comes down from the wrist: the capsule lies behind the point, along its direction.
+    const tool = add(goal.point, scale(goal.axis, -TOOL_HALF))
+    const rotation = 9 * this.link
+    // The link's axes as read in the world: its rotation's three columns.
+    const frame: Vec3[] = [0, 1, 2].map((k) => column0(this.data.xmat, rotation + k))
+    const here = vec3(this.data.xpos, 3 * this.link)
+    // A frame whose z-axis is the tool's direction; x across it, y completing the right hand.
+    // The axis it is taken across is whichever of the world's lies least along the tool's.
+    const upright: Vec3 = [0, 0, 1]
+    const ahead: Vec3 = [1, 0, 0]
+    const side = cross(Math.abs(goal.axis[2] ?? 0) < 0.9 ? upright : ahead, goal.axis)
+    const across = scale(side, 1 / norm(side))
+    const turned: Vec3[] = [across, cross(goal.axis, across), goal.axis]
+    markers.forEach((pair, k) => {
+      const present = k === shown
+      this.hang(pair.bead, present ? goal.point : PARKED, here, frame)
+      this.hang(pair.tool, present ? tool : PARKED, here, frame)
+      // The link's rotation transposed, times the tool's frame: row by row, a flat 3×3.
+      const zero: Vec3 = [0, 0, 0]
+      const local = turned.flatMap((_, row) =>
+        turned.map((_, col) => dot(frame[row] ?? zero, turned[col] ?? zero)),
+      )
+      write(quaternion(local, 0), this.model.body_quat, 4 * pair.tool)
+    })
+  }
+
+  /** Where a marker must sit in the link's frame to be at `world` after the next step. */
+  private hang(body: number, world: Vec3, link: Vec3, frame: Vec3[]): void {
+    const offset = sub(world, link)
+    write(frame.map((axis) => dot(axis, offset)), this.model.body_pos, 3 * body)
   }
 
   /** Everything the internals panel shows of this arm, read as it is now. */
@@ -496,6 +575,12 @@ export class IkCommand {
       this.holding = null
     }
   }
+}
+
+function write(values: readonly number[], into: Indexable, at: number): void {
+  values.forEach((value, k) => {
+    into[at + k] = value
+  })
 }
 
 /** The one command an arm scene's manifest may name. */
