@@ -1,0 +1,7 @@
+# pnpm 12 runs no dependency build script unless it is allowed here, and refuses to finish
+# while any is merely undecided. Each package that carries a script gets a verdict:
+#   esbuild    Vite's bundler; its script only sets up the platform binary.  -> run
+#   protobufjs transitive dependency of mjswan; nothing we run needs its script. -> never
+allowBuilds:
+  esbuild: true
+  protobufjs: false

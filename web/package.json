@@ -1,0 +1,33 @@
+{
+  "name": "robooh-lab-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "RoboOH-Lab front end: the bench app and the Sim Host",
+  "license": "MIT",
+  "packageManager": "pnpm@12.14.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "vendor": "node scripts/vendor-mjswan.mjs",
+    "sim:builtins": "node scripts/builtins.mjs",
+    "dev": "node scripts/vendor-mjswan.mjs && vite",
+    "build": "node scripts/vendor-mjswan.mjs && tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "mjswan": "0.14.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0"
+  }
+}
