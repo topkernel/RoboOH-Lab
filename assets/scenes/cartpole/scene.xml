@@ -1,0 +1,64 @@
+<mujoco model="robooh_cartpole">
+  <!-- RoboOH-Lab built-in starter scene (MIT): a cart on a short track with a pole hinged on top.
+       Joint order everywhere is [slider, hinge]; qpos = [cart position, pole angle], angle 0 = upright.
+       Actuators are plain motors so the policy's action term supplies the torque itself. -->
+  <compiler angle="radian"/>
+  <option timestep="0.01" gravity="0 0 -9.81" integrator="implicitfast"/>
+
+  <visual>
+    <global offwidth="640" offheight="480"/>
+    <headlight ambient="0.22 0.22 0.24" diffuse="0.38 0.38 0.40" specular="0.08 0.08 0.08"/>
+    <quality shadowsize="4096"/>
+  </visual>
+
+  <default>
+    <geom friction="1 0.005 0.0001" condim="3"/>
+  </default>
+
+  <asset>
+    <!-- a soft sky rather than a black void, and a floor that reaches the horizon -->
+    <texture name="sky" type="skybox" builtin="gradient" rgb1="0.50 0.62 0.86" rgb2="0.93 0.94 0.97" width="256" height="256"/>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.66 0.69 0.75" rgb2="0.55 0.58 0.65" width="512" height="512"/>
+    <material name="grid" texture="grid" texrepeat="60 60" reflectance="0.04"/>
+  </asset>
+
+  <worldbody>
+    <light name="key" pos="0.6 -1.2 2.2" dir="-0.25 0.45 -1" diffuse="0.42 0.42 0.42" specular="0.15 0.15 0.15" castshadow="true"/>
+    <light name="fill" pos="-1.4 1.2 1.6" dir="0.5 -0.45 -0.7" diffuse="0.16 0.16 0.18" specular="0 0 0" castshadow="false"/>
+    <geom name="floor" type="plane" size="30 30 0.1" material="grid"/>
+
+    <!-- the track the cart runs on, drawn on the floor, with a stop at either end -->
+    <geom name="track" type="box" pos="0 0 0.003" size="1.25 0.03 0.003" rgba="0.30 0.33 0.40 1" contype="0" conaffinity="0"/>
+    <geom name="stop_left" type="box" pos="-1.24 0 0.03" size="0.02 0.08 0.03" rgba="0.72 0.30 0.26 1" contype="0" conaffinity="0"/>
+    <geom name="stop_right" type="box" pos="1.24 0 0.03" size="0.02 0.08 0.03" rgba="0.72 0.30 0.26 1" contype="0" conaffinity="0"/>
+
+    <body name="cart" pos="0 0 0.075">
+      <joint name="slider" type="slide" axis="1 0 0" range="-1.2 1.2" damping="0.3" armature="0.001"/>
+      <geom name="cart" type="box" size="0.12 0.06 0.05" mass="1.0" rgba="0.23 0.43 0.96 1"/>
+      <geom name="axle" type="cylinder" pos="0.09 0 -0.045" quat="0.7073883 0 0.7068252 0" size="0.03 0.075" mass="0.05" rgba="0.2 0.2 0.22 1" contype="0" conaffinity="0"/>
+      <geom name="axle2" type="cylinder" pos="-0.09 0 -0.045" quat="0.7073883 0 0.7068252 0" size="0.03 0.075" mass="0.05" rgba="0.2 0.2 0.22 1" contype="0" conaffinity="0"/>
+
+      <body name="pole" pos="0 0 0.05">
+        <joint name="hinge" type="hinge" axis="0 1 0" damping="0.01" armature="0.001"/>
+        <geom name="pole" type="capsule" fromto="0 0 0 0 0 0.5" size="0.018" mass="0.1" rgba="0.96 0.55 0.17 1"/>
+        <geom name="tip" type="sphere" pos="0 0 0.5" size="0.035" mass="0.01" rgba="0.93 0.26 0.21 1" contype="0" conaffinity="0"/>
+        <site name="pole_top" pos="0 0 0.5" size="0.01"/>
+      </body>
+    </body>
+
+    <!-- the mark the pole should stay above: the middle of the track -->
+    <geom name="goal" type="cylinder" pos="0 0 0.004" size="0.09 0.004" rgba="0.18 0.72 0.45 0.85" contype="0" conaffinity="0"/>
+  </worldbody>
+
+  <actuator>
+    <motor name="push" joint="slider" ctrlrange="-10 10" ctrllimited="true"/>
+  </actuator>
+
+  <sensor>
+    <jointpos name="cart_pos" joint="slider"/>
+    <jointpos name="pole_angle" joint="hinge"/>
+    <jointvel name="cart_vel" joint="slider"/>
+    <jointvel name="pole_vel" joint="hinge"/>
+    <framepos name="pole_tip_pos" objtype="site" objname="pole_top"/>
+  </sensor>
+</mujoco>
