@@ -30,7 +30,7 @@ from .builder import Builtin
 from .models import ControlBinding, PolicyMeta, RoboohBuild, SceneMeta
 from .onnx import linear_tanh_model
 
-CARTPOLE_SPEC_VERSION = "9"
+CARTPOLE_SPEC_VERSION = "10"
 
 #: Force limit of the `push` motor in the MJCF; the policy output is scaled by it.
 CARTPOLE_FORCE_LIMIT = 10.0
@@ -194,6 +194,11 @@ def cartpole_build() -> tuple[RoboohBuild, dict[str, Any], dict[str, bytes]]:
                 name="倒立摆",
                 category="入门",
                 robot="小车 + 单节杆",
+                classification={
+                    "lessons": [1],
+                    "paradigms": ["rule"],
+                    "body": {"id": "cartpole", "name": "小车 + 单节杆"},
+                },
                 description=(
                     "一根杆立在小车上，随时会倒。策略读取杆的角度和角速度，决定往哪个方向、"
                     "用多大力推小车，把杆接住。关掉它，不到一秒杆就倒。"

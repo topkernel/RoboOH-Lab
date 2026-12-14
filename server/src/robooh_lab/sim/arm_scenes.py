@@ -213,6 +213,13 @@ def pick_build() -> Builtin:
         name="机械臂抓取",
         category="操作臂",
         robot="SO-ARM101 单臂 + 方块",
+        # Lessons 3 and 4–5 drive it and record from it; 7 fine-tunes on that data; 12–13 let
+        # a dialogue agent drive it.
+        classification={
+            "lessons": [3, 4, 5, 7, 12, 13],
+            "paradigms": ["rule", "il", "rua"],
+            "body": {"id": "so101", "name": "SO-ARM101 单臂"},
+        },
         description=(
             "一台六自由度机械臂站在桌边。把捏合点移到方块上方，按下夹住，抬起来，"
             "放到绿色目标区里。可以自己用键盘操作，也可以看内置的抓取演示。"
@@ -382,6 +389,13 @@ def fold_build() -> Builtin:
         name="双臂叠毛巾",
         category="操作臂",
         robot="SO-ARM101 双臂 + 毛巾",
+        # Lesson 1's exercise is this scene with one sentence; 12–13 let a dialogue agent drive
+        # it; the capstone folds, clears and throws with both arms.
+        classification={
+            "lessons": [1, 12, 13, 15],
+            "paradigms": ["rule", "rua"],
+            "body": {"id": "so101_dual", "name": "SO-ARM101 双臂"},
+        },
         description=(
             "两条机械臂隔着一条毛巾面对面。右臂捏住毛巾右端，翻到中间；左臂再捏住左端，"
             "盖上去——三折完成。内置演示会让两条臂接力折完。"

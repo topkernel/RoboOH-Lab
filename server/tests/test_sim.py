@@ -17,6 +17,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
+from pydantic import ValidationError
 
 from conftest import make_settings
 from robooh_lab.settings import REPO_ROOT
@@ -29,7 +30,7 @@ from robooh_lab.sim.builder import (
     read_manifest,
     zip_mjz,
 )
-from robooh_lab.sim.models import RoboohBuild
+from robooh_lab.sim.models import RoboohBuild, SceneMeta
 from robooh_lab.sim.onnx import decode_shape
 from robooh_lab.sim.service import SimError
 
@@ -130,6 +131,31 @@ def test_a_document_on_disk_is_held_the_same_way(tmp_path: Path) -> None:
     assert scene["term_defaults"] == {"terminations": {"fallen": {"on_fire": "freeze"}}}
     path.unlink()
     assert not hold_document(path)
+
+
+def test_every_builtin_scene_says_where_it_sits_in_the_course(tmp_path: Path) -> None:
+    """The page's tree is drawn from this: which lessons, which paradigms, which body."""
+    sim = make_sim(tmp_path)
+    sim.ensure_builtins()
+    scenes = {scene.id: scene for name in BUILTINS for scene in sim.get(name).scenes}
+    assert scenes["arm101_fold"].classification["lessons"] == [1, 12, 13, 15]
+    assert scenes["arm101_pick"].classification["paradigms"] == ["rule", "il", "rua"]
+    assert {scene.classification["body"]["id"] for scene in scenes.values()} == {
+        "cartpole",
+        "so101",
+        "so101_dual",
+    }
+
+
+def test_a_classification_the_course_cannot_name_is_refused() -> None:
+    where = {"lessons": [], "paradigms": [], "body": {"id": "b", "name": "B"}}
+    SceneMeta(id="s", name="s", classification=where)
+    with pytest.raises(ValidationError, match="lessons"):
+        SceneMeta(id="s", name="s", classification={**where, "lessons": [16]})
+    with pytest.raises(ValidationError, match="paradigms"):
+        SceneMeta(id="s", name="s", classification={**where, "paradigms": ["magic"]})
+    with pytest.raises(ValidationError, match="body"):
+        SceneMeta(id="s", name="s", classification={**where, "body": {"id": "b"}})
 
 
 def test_a_failed_rebuild_leaves_the_old_bundle_in_place(tmp_path: Path, monkeypatch) -> None:

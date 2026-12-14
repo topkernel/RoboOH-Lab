@@ -11,7 +11,14 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+#: The ways of getting a robot to act that the course names — VLA, WAM, Agent 编排 and RUA —
+#: and the two beneath them all. A scene's paradigms are ids from this tuple; the page has
+#: their names.
+PARADIGMS = ("rule", "rl", "il", "vla", "wam", "agent", "rua")
+#: How many lessons the course has.
+LESSONS = 15
 
 
 class ControlBinding(BaseModel):
@@ -79,6 +86,29 @@ class SceneMeta(BaseModel):
     #: as for a teleoperated arm), and — for a scene with a script — how to make episodes
     #: without a person: {"script": "pick_cube", "episodes": 20}.
     record: dict[str, Any] | None = None
+    #: Where the scene sits in the course and in the field, for the page's tree:
+    #: {"lessons": [1, 15], "paradigms": ["rule", "rua"],
+    #:  "body": {"id": "so101_dual", "name": "SO-ARM101 双臂"}}
+    classification: dict[str, Any] | None = None
+
+    @field_validator("classification")
+    @classmethod
+    def _classification_matches_the_course(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Lessons are the course's, paradigms are its names, and a body has an id and a name."""
+        if value is None:
+            return None
+        lessons = value.get("lessons", [])
+        if not isinstance(lessons, list) or not all(
+            isinstance(lesson, int) and 1 <= lesson <= LESSONS for lesson in lessons
+        ):
+            raise ValueError(f"lessons 应是 1–{LESSONS} 的讲次")
+        paradigms = value.get("paradigms", [])
+        if not isinstance(paradigms, list) or not set(paradigms) <= set(PARADIGMS):
+            raise ValueError(f"paradigms 应取 {PARADIGMS} 中的值")
+        body = value.get("body")
+        if not isinstance(body, dict) or not body.get("id") or not body.get("name"):
+            raise ValueError("body 应有 id 与 name")
+        return value
 
 
 class RoboohBuild(BaseModel):
