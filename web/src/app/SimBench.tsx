@@ -1,82 +1,49 @@
 /**
- * The simulation bench (`design §4.5 ①`): pick a scene, watch it, drive it, and — until there is
- * a planner that makes plans up — give it one of a few instructions and watch the tool calls
- * that carry it out.
+ * The simulation bench (`design §4.5 ①`), laid out as a workbench: the course and its scenes in
+ * a tree on the left, the panel a sentence is typed into beside it, the viewport taking all the
+ * room that is left, and a rail on the right for what goes on under the viewport.
  *
  * The viewport is the Sim Host in an iframe; everything this page shows about the scene comes
  * from what the Sim Host reports (design §4.5: "the UI trusts only this list").
  */
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { SceneMeta } from '../shared/scene'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { fetchBuilds, type BuildMeta } from './catalog'
-import { presets, type Preset } from './presets'
-import { SimClient, type ToolResult } from './simClient'
+import { CommandPanel, describeResult, type Entry } from './CommandPanel'
+import { CourseTree } from './CourseTree'
+import { keyOf, type Bench, type SceneRef, type TreeSelection } from './course'
+import { DetailPanel, FlowPanel, KeysPanel, type DockTab } from './Dock'
+import { Branch, Eye, File, Keyboard, Maximize, Monitor, Next, PanelLeft, Pause, Play, Push, Reset, Sparkles } from './icons'
+import { presets } from './presets'
+import { SimClient } from './simClient'
 
-/** One line of the command timeline. */
-type Entry =
-  | { kind: 'thought'; text: string }
-  | { kind: 'call'; name: string; arguments: string }
-  | { kind: 'result'; ok: boolean; text: string }
-  | { kind: 'note'; text: string }
+const BENCHES: [Bench, string][] = [
+  ['仿真台', '先有一个能动起来的机器人'],
+  ['采集台', '做示范，攒数据'],
+  ['训练台', '让模型从数据里学'],
+  ['评测台', '看它学得怎么样'],
+  ['部署台', '把模型放到板子上'],
+]
 
-const STOP_REASONS: Record<string, string> = {
-  pose_reached: '到位',
-  stalled: '停滞：手到不了那里',
-  requested_step_budget: '步数用完，还没到',
-  call_timeout: '等待超时',
-  paused: '仿真已暂停',
-  aborted: '中止',
-  native_end: '回合在这里结束',
-  planning_rejected: '没有执行',
-}
+type RailTab = DockTab | 'internals' | 'viewport'
 
-const KEYS: Record<string, string> = {
-  ArrowLeft: '←',
-  ArrowRight: '→',
-  ArrowUp: '↑',
-  ArrowDown: '↓',
-  Space: '空格',
-}
-
-const keyName = (code: string): string => KEYS[code] ?? code.replace(/^Key/, '')
-
-/** What a tool said of itself, in a line. */
-function describe(name: string, result: ToolResult): string {
-  if (!result.call_ok) return `${STOP_REASONS.planning_rejected}：${result.error ?? '原因未说明'}`
-  const feedback = result.feedback
-  // `finish` stops nothing: it is the plan's own account of the episode, which the scene's
-  // end conditions — not the account — say whether it was true.
-  if (name === 'finish') {
-    return `记下第 ${String(feedback.episode)} 回合的结论（${String(feedback.status)}）：${String(feedback.summary)}`
-  }
-  if (name === 'capture_scene') return `拍下画面：${(feedback.cameras as { name: string }[] ?? []).map((c) => c.name).join('、')}`
-  const reason = String(feedback.stop_reason)
-  const head = STOP_REASONS[reason] ?? reason
-  // A hold asked for steps, not for a place: its budget running out is the call ending as asked.
-  if (name === 'hold' && reason === 'requested_step_budget') return `照常走了 ${String(feedback.steps_executed)} 步`
-  if (reason === 'native_end') return `${head}：${String(result.state.terminated_by ?? '—')}`
-  const arms = Object.values((feedback.arms ?? {}) as Record<string, Record<string, unknown>>)
-  if (arms.length === 0) return `${head}（${String(feedback.steps_executed ?? 0)} 步）`
-  const parts = arms.map((arm) => {
-    const where = `${(Number(arm.position_error_m) * 1000).toFixed(1)} 毫米、${(
-      (Number(arm.orientation_error_rad) * 180) /
-      Math.PI
-    ).toFixed(1)}°`
-    const held = arm.held ? `，捏着 ${String(arm.held)}` : ''
-    const opening = arm.opening_status === 'holding' ? `，夹爪合在物体上${held}` : held
-    return `${where}${opening}`
-  })
-  return `${head}：${parts.join('；')}`
-}
+const RAIL: { tab: RailTab; label: string; title: string; icon: () => ReactNode }[] = [
+  { tab: 'viewport', label: '仿真', title: '只看画面：收起两侧的面板', icon: Monitor },
+  { tab: 'internals', label: '看内部', title: '画面里的数字、场景文件和正在运行的代码（快捷键 I）', icon: Eye },
+  { tab: 'flow', label: '链路', title: '每个控制步里发生的事', icon: Branch },
+  { tab: 'scene', label: '场景', title: '选中的场景、一讲，或一项还没接入的东西', icon: File },
+  { tab: 'keys', label: '按键', title: '怎么用键盘操作', icon: Keyboard },
+]
 
 /** Whether an episode that ended this way finished its task. A time limit is not a finish. */
 const finished = (endedBy: string | null): boolean => endedBy !== null && endedBy !== 'time_out'
 
-const squeeze = (args: Record<string, unknown> | undefined): string =>
-  JSON.stringify(args ?? {}, (_key, value: unknown) =>
-    typeof value === 'number' ? Math.round(value * 1000) / 1000 : value,
-  )
+/** Below this width the side panels start closed: the viewport gets the room. */
+const ROOMY = 1180
+/** The picture keeps at least this much of it, whatever is open beside and over it. */
+const PICTURE_MIN = 460
+/** What "看内部" takes off the viewport's right when it is open. */
+const INTERNALS_WIDTH = 480
 
 export function SimBench() {
   const [client] = useState(() => new SimClient())
@@ -86,16 +53,17 @@ export function SimBench() {
   )
   const [builds, setBuilds] = useState<BuildMeta[] | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
-  const [chosen, setChosen] = useState<{ build: BuildMeta; scene: SceneMeta } | null>(null)
+  const [chosen, setChosen] = useState<SceneRef | null>(null)
   const [demo, setDemo] = useState(false)
   const [entries, setEntries] = useState<Entry[]>([])
+  const [asked, setAsked] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [instruction, setInstruction] = useState('')
-  // The timeline follows the plan while it runs; where the reader then leaves it stays.
-  const timeline = useRef<HTMLOListElement>(null)
-  useEffect(() => {
-    if (busy) timeline.current?.scrollTo({ top: timeline.current.scrollHeight })
-  }, [entries, busy])
+  const [treeOpen, setTreeOpen] = useState(() => window.innerWidth >= ROOMY)
+  const [commandOpen, setCommandOpen] = useState(() => window.innerWidth >= ROOMY)
+  const [dock, setDock] = useState<DockTab | null>(null)
+  const [selectionId, setSelectionId] = useState<string | null>(null)
+  const [selection, setSelection] = useState<TreeSelection | null>(null)
+  const stage = useRef<HTMLElement>(null)
 
   useEffect(() => {
     fetchBuilds()
@@ -118,32 +86,53 @@ export function SimBench() {
     [client],
   )
 
+  const refs = useMemo(
+    () => builds?.flatMap((build) => build.scenes.map((scene) => ({ build, scene }))) ?? [],
+    [builds],
+  )
   const loaded = client.loaded
   const state = client.state
-  const features = loaded?.features ?? []
+  const ended = client.lastEnd
   const scene = chosen?.scene ?? null
+  const features = loaded?.features ?? []
   const plans = useMemo(() => presets.filter((plan) => scene && plan.scenes.includes(scene.id)), [scene])
+  const currentId = chosen ? keyOf({ kind: 'scene', ref: chosen }) : null
+  const held = state?.frozen_by ?? null
+  const heldLabel = held ? (scene?.terminations[held] ?? held) : ''
+  const running = state?.phase === 'running'
 
-  const open = (build: BuildMeta, next: SceneMeta): void => {
-    setChosen({ build, scene: next })
+  const open = (ref: SceneRef): void => {
+    setChosen(ref)
     setDemo(false)
     setEntries([])
-    client.load({ build_id: build.id, project_id: next.project_id, scene_id: next.id })
+    setAsked(null)
+    client.load({ build_id: ref.build.id, project_id: ref.scene.project_id, scene_id: ref.scene.id })
   }
 
   // The first scene is asked for once the Sim Host says it is ready — once, whatever StrictMode
   // does with effects in development.
-  const asked = useRef<string | null>(null)
+  const askedOnce = useRef<string | null>(null)
   useEffect(() => {
-    if (!client.ready || !chosen || loaded || asked.current === chosen.scene.id) return
-    asked.current = chosen.scene.id
-    open(chosen.build, chosen.scene)
+    if (!client.ready || !chosen || loaded || askedOnce.current === chosen.scene.id) return
+    askedOnce.current = chosen.scene.id
+    open(chosen)
     // `open` acts on the client and the state setters, neither of which changes.
   }, [client.ready, chosen, loaded])
 
-  const run = async (plan: Preset): Promise<void> => {
+  const select = (picked: TreeSelection): void => {
+    setSelectionId(keyOf(picked))
+    setSelection(picked)
+    // A scene goes to the viewport; a lesson, or a thing still to come, is shown nowhere else.
+    if (picked.kind === 'scene') open(picked.ref)
+    else showDock('scene')
+  }
+
+  const run = async (index: number): Promise<void> => {
+    const plan = plans[index]
+    if (!plan) return
     setBusy(true)
     setEntries([])
+    setAsked(plan.instruction)
     client.send({ type: 'reset' })
     await new Promise((done) => setTimeout(done, 400))
     // A plan needs the simulation running; a person may have left it paused.
@@ -152,9 +141,9 @@ export function SimBench() {
     try {
       await plan.run({
         call: async (name, args) => {
-          setEntries((list) => [...list, { kind: 'call', name, arguments: squeeze(args) }])
+          setEntries((list) => [...list, { kind: 'call', name, args: args ?? {} }])
           const result = await client.call(name, args)
-          setEntries((list) => [...list, { kind: 'result', ok: result.call_ok, text: describe(name, result) }])
+          setEntries((list) => [...list, { kind: 'result', ok: result.call_ok, ...describeResult(name, result) }])
           return result
         },
         say: (text) => setEntries((list) => [...list, { kind: 'thought', text }]),
@@ -170,112 +159,149 @@ export function SimBench() {
 
   const submit = (text: string): void => {
     const wanted = text.replace(/[\s，。！？,.!?]/g, '')
-    const plan = plans.find((candidate) => wanted.includes(candidate.instruction.replace(/\s/g, '')))
-    if (!plan) {
-      setEntries([{ kind: 'note', text: `这一句我还没有对应的计划。现在能做的：「${plans.map((p) => p.instruction).join('」「')}」。` }])
+    const index = plans.findIndex((plan) => wanted.includes(plan.instruction.replace(/\s/g, '')))
+    if (index < 0) {
+      setAsked(text)
+      setEntries([
+        {
+          kind: 'note',
+          text: `这一句我还没有对应的计划。现在能做的：「${plans.map((plan) => plan.instruction).join('」「')}」。`,
+        },
+      ])
       return
     }
-    void run(plan)
+    void run(index)
   }
 
-  const ended = client.lastEnd
-  // The episode on screen has ended and is held on its last frame until the next one is asked for.
-  const held = state?.frozen_by ?? null
-  const heldLabel = held ? (scene?.terminations[held] ?? held) : ''
   const internals = client.internalsOpen
+  // The picture keeps its room, whatever is opened beside and over it. Measured after the layout
+  // and before it is drawn, so that it never shows narrow: where both left panels do not fit,
+  // the one asked for last stays; past that the command panel goes before the tree.
+  const latest = useRef<'tree' | 'command'>('tree')
+  useLayoutEffect(() => {
+    const picture = (stage.current?.clientWidth ?? Infinity) - (internals ? INTERNALS_WIDTH : 0)
+    if (picture >= PICTURE_MIN) return
+    if (treeOpen && commandOpen) {
+      if (latest.current === 'tree') setCommandOpen(false)
+      else setTreeOpen(false)
+    } else if (commandOpen) setCommandOpen(false)
+    else if (treeOpen) setTreeOpen(false)
+  }, [dock, treeOpen, commandOpen, internals])
+
+  const showTree = (): void => {
+    latest.current = 'tree'
+    setTreeOpen(true)
+  }
+
+  const showCommand = (): void => {
+    latest.current = 'command'
+    setCommandOpen(true)
+  }
+
+  // The rail is one choice at a time, as a workbench's is: "看内部" or a docked panel.
+  const showInternals = (open: boolean): void => {
+    if (open) setDock(null)
+    client.internals(open)
+  }
+
+  const showDock = (tab: DockTab): void => {
+    if (internals) client.internals(false)
+    setDock((open) => (open === tab ? null : tab))
+  }
+
+  const toggleInternals = (): void => showInternals(!internals)
+
+  const onlyViewport = (): void => {
+    setTreeOpen(false)
+    setCommandOpen(false)
+    setDock(null)
+    client.internals(false)
+  }
+
   const policy = scene?.policies ?? []
+  const push = features.includes('push') ? (scene?.push?.label ?? '推一下') : null
+  const standing = state ? (held ? '停在最后一帧' : running ? '运行中' : '已暂停') : '还没有加载场景'
+  const columns = {
+    '--tree': treeOpen ? '268px' : '0px',
+    '--command': commandOpen ? '396px' : '0px',
+    '--dock': dock ? '340px' : '0px',
+  } as CSSProperties
 
   return (
-    <div className={`bench${internals ? ' bench--wide' : ''}`}>
-      <aside className="bench-library">
-        <h2>场景库</h2>
-        {failure && <p className="bench-failure">{failure}</p>}
-        {builds === null && !failure && <p className="bench-muted">正在读取场景…</p>}
-        {builds?.flatMap((build) =>
-          build.scenes.map((option) => (
-            <button
-              key={`${build.id}:${option.id}`}
-              type="button"
-              className={`bench-scene${option.id === scene?.id ? ' is-chosen' : ''}`}
-              onClick={() => open(build, option)}
-            >
-              <span className="bench-scene-name">{option.name}</span>
-              <span className="bench-tags">
-                <span className="bench-tag">{option.category}</span>
-                <span className="bench-muted">{option.robot}</span>
-              </span>
-            </button>
-          )),
-        )}
-        {scene && (
-          <section className="bench-about">
-            <p>{scene.description}</p>
-            <h3>怎样算完成</h3>
-            <ul>
-              {Object.entries(scene.terminations).map(([name, label]) => (
-                <li key={name}>{label}</li>
-              ))}
-            </ul>
-            <h3>省略了什么</h3>
-            <ul>
-              {scene.simplifications.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </aside>
-
-      <main className="bench-stage">
-        <div className="bench-viewport" ref={viewport.ref}>
-          {held ? (
-            <div className="bench-end">
-              <strong>
-                {finished(held) ? '任务完成' : '回合结束'} — {heldLabel}
-              </strong>
-              <span>画面停在最后一帧：打开「看内部」能看个究竟，准备好了就点「下一回合」。</span>
-            </div>
-          ) : (
-            !client.typed &&
-            features.includes('keyboard') && <div className="bench-hint">点击画面，然后用键盘操作</div>
-          )}
+    <div className="workbench">
+      <header className="topbar">
+        <div className="topbar-left">
+          <span className="brand">
+            <i className="brand-mark" aria-hidden="true" />
+            RoboOH-Lab
+          </span>
+          <nav className="topbar-nav" aria-label="五个台">
+            {BENCHES.map(([bench, what], k) => (
+              <button
+                key={bench}
+                type="button"
+                className={k === 0 ? 'is-here' : 'is-locked'}
+                disabled={k !== 0}
+                title={k === 0 ? what : `${what}（还没开始做）`}
+              >
+                {bench}
+              </button>
+            ))}
+          </nav>
         </div>
-        <div className="bench-bar">
-          <button type="button" disabled={!loaded} onClick={() => client.send({ type: 'reset' })}>
-            ↺ 重置
+        <div className="topbar-title">
+          <i className={`dot ${held ? 'is-held' : running ? 'is-on' : 'is-off'}`} aria-hidden="true" />
+          {scene?.name ?? '未加载场景'}
+        </div>
+        <div className="topbar-actions">
+          <button
+            type="button"
+            className={`btn-run${running && !held ? ' is-pausing' : ''}`}
+            disabled={!loaded}
+            onClick={() => client.send({ type: held ? 'reset' : running ? 'pause' : 'play' })}
+          >
+            {held ? (
+              <>
+                <Next /> 下一回合
+              </>
+            ) : running ? (
+              <>
+                <Pause /> 暂停
+              </>
+            ) : (
+              <>
+                <Play /> 运行
+              </>
+            )}
           </button>
-          {held ? (
-            <button type="button" className="is-next" onClick={() => client.send({ type: 'reset' })}>
-              ▶ 下一回合
-            </button>
-          ) : state?.phase === 'paused' ? (
-            <button type="button" disabled={!loaded} onClick={() => client.send({ type: 'play' })}>
-              ▷ 继续
-            </button>
-          ) : (
-            <button type="button" disabled={!loaded} onClick={() => client.send({ type: 'pause' })}>
-              ⏸ 暂停
-            </button>
-          )}
-          {features.includes('push') && (
-            <button type="button" onClick={() => client.send({ type: 'push' })}>
-              {scene?.push?.label ?? '推一下'}
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn-icon"
+            title="重置：新的一回合从场景的开始状态来"
+            aria-label="重置"
+            disabled={!loaded}
+            onClick={() => client.send({ type: 'reset' })}
+          >
+            <Reset size={15} />
+          </button>
           {features.includes('demo') && (
             <button
               type="button"
-              className={demo ? 'is-on' : ''}
+              className={`btn-toggle${demo ? ' is-on' : ''}`}
+              aria-pressed={demo}
               onClick={() => {
                 client.send({ type: 'demo', enabled: !demo })
                 setDemo(!demo)
               }}
             >
-              演示：{demo ? '开' : '关'}
+              演示模式
             </button>
           )}
+          <button type="button" className={`btn-toggle${internals ? ' is-on' : ''}`} aria-pressed={internals} onClick={toggleInternals}>
+            看内部
+          </button>
           {policy.length > 1 && (
-            <label>
+            <label className="topbar-select">
               策略
               <select
                 value={loaded?.policy_id ?? ''}
@@ -297,102 +323,175 @@ export function SimBench() {
               </select>
             </label>
           )}
+        </div>
+      </header>
+
+      <div className="workbench-body" style={columns}>
+        {treeOpen && (
+          <aside className="tree-pane" aria-label="课程与场景">
+            <header className="panel-head">
+              <h2>资源</h2>
+              <div className="panel-tools">
+                <button type="button" title="收起" aria-label="收起课程与场景" onClick={() => setTreeOpen(false)}>
+                  <PanelLeft />
+                </button>
+              </div>
+            </header>
+            <div className="tree-scroll">
+              {failure && <p className="failure">{failure}</p>}
+              {builds === null && !failure && <p className="muted pad">正在读取场景…</p>}
+              <CourseTree refs={refs} current={currentId} selected={selectionId} onSelect={select} />
+            </div>
+          </aside>
+        )}
+
+        {commandOpen && (
+          <CommandPanel
+            asked={asked}
+            entries={entries}
+            busy={busy}
+            plans={plans}
+            onRun={(index) => void run(index)}
+            onSubmit={submit}
+            onClear={() => {
+              setEntries([])
+              setAsked(null)
+            }}
+            onClose={() => setCommandOpen(false)}
+          />
+        )}
+
+        <main className={`stage${internals ? ' is-internals' : ''}`} ref={stage}>
+          <div className="stage-viewport" ref={viewport.ref} />
+          <div className="stage-tools">
+            {!treeOpen && (
+              <button type="button" title="课程与场景" aria-label="展开课程与场景" onClick={showTree}>
+                <PanelLeft />
+              </button>
+            )}
+            {!commandOpen && (
+              <button type="button" title="一句话指挥" aria-label="展开一句话指挥" onClick={showCommand}>
+                <Sparkles />
+              </button>
+            )}
+          </div>
           <button
             type="button"
-            className={internals ? 'is-on' : ''}
-            onClick={() => client.internals(!internals)}
+            className="stage-focus"
+            title="只看画面：收起两侧的面板"
+            aria-label="只看画面"
+            onClick={onlyViewport}
           >
-            看内部
+            <Maximize />
           </button>
-          <span className="bench-muted">
-            后端：{client.backend ? '已连接' : '未连接（内置场景不需要后端）'}
-          </span>
-        </div>
-        {client.error && (
-          <p className="bench-failure">
-            {client.error.reason}
-            {client.error.fix ? ` 修法：${client.error.fix}` : ''}
-          </p>
-        )}
-        <ol className="bench-flow">
-          <li>场景 {scene ? scene.name : '—'}</li>
-          <li>观测 {loaded?.obs_dim ?? '—'} 维</li>
-          <li>{loaded?.policy_role === 'policy' ? `策略 ${loaded.policy_name}` : '没有策略'}</li>
-          <li>动作 {loaded?.act_dim ?? '—'} 维</li>
-          <li>物理 {loaded?.control_hz ?? '—'} Hz ↺</li>
-        </ol>
-        <p className="bench-status">
-          {state
-            ? `第 ${state.episode} 回合 · 第 ${state.episode_steps} 步 · ${state.episode_time.toFixed(2)} 秒 · ${
-                held
-                  ? `停在最后一帧 — ${heldLabel}`
-                  : state.phase === 'running'
-                    ? '运行中'
-                    : '已暂停'
-              } · ${state.fps} fps · 实时 ×${state.real_time_factor.toFixed(2)}`
-            : '还没有加载场景'}
-          {ended &&
-            !held &&
-            `　上一回合：${finished(ended.terminated_by) ? '任务完成' : '回合结束'} — ${
-              ended.label ?? ended.terminated_by ?? ''
-            }（${ended.duration_s.toFixed(1)} 秒）`}
-        </p>
-      </main>
-
-      <aside className="bench-panel">
-        <h2>怎么操作</h2>
-        {scene && (
-          <>
-            <h3>自己操作</h3>
-            <ul className="bench-keys">
-              {scene.controls.map((control) => (
-                <li key={`${control.key}:${control.label}`}>
-                  <kbd>{keyName(control.key)}</kbd> {control.label}
-                </li>
-              ))}
-            </ul>
-            <h3>用一句话指挥</h3>
-            <p className="bench-muted">
-              这里还没有会自己想办法的 Agent：一句话对应一份事先写好的计划，拆成工具调用发给仿真。
-            </p>
-            <form
-              className="bench-command"
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (!busy && instruction.trim()) submit(instruction.trim())
-              }}
-            >
-              <input
-                value={instruction}
-                placeholder={`例如：${plans[0]?.instruction ?? '……'}`}
-                onChange={(event) => setInstruction(event.target.value)}
-                aria-label="指令"
-              />
-              <button type="submit" disabled={busy || plans.length === 0}>
-                {busy ? '执行中…' : '执行'}
-              </button>
-            </form>
-            <div className="bench-chips">
-              {plans.map((plan) => (
-                <button key={plan.instruction} type="button" disabled={busy} title={plan.summary} onClick={() => void run(plan)}>
-                  {plan.instruction}
-                </button>
-              ))}
+          {held ? (
+            <div className="stage-end" role="status">
+              <strong>
+                {finished(held) ? '任务完成' : '回合结束'} — {heldLabel}
+              </strong>
+              <span>画面停在最后一帧：打开「看内部」能看个究竟，准备好了就点「下一回合」。</span>
             </div>
-            <ol ref={timeline} className="bench-timeline" aria-label="决策时间线" aria-live="polite">
-              {entries.map((entry, k) => (
-                <li key={k} className={`is-${entry.kind}${'ok' in entry && !entry.ok ? ' is-failed' : ''}`}>
-                  {entry.kind === 'call'
-                    ? `调用 ${entry.name} ${entry.arguments}`
-                    : entry.kind === 'result'
-                      ? `反馈 ${entry.text}`
-                      : entry.text}
-                </li>
-              ))}
-            </ol>
-          </>
+          ) : (
+            !client.typed &&
+            features.includes('keyboard') && (
+              <div className="stage-hint" aria-hidden="true">
+                点击画面，然后用键盘操作
+              </div>
+            )
+          )}
+          <div className="transport" role="status" aria-label="回合状态">
+            <span className="transport-state">
+              <i className={`dot ${held ? 'is-held' : running ? 'is-on' : 'is-off'}`} aria-hidden="true" />
+              {standing}
+            </span>
+            {state && (
+              <>
+                <span>
+                  回合 <b>{state.episode}</b>
+                </span>
+                <span>
+                  步 <b>{state.episode_steps}</b>
+                </span>
+                <span>
+                  <b>{state.episode_time.toFixed(2)}</b> s
+                </span>
+                <span className="transport-gap" aria-hidden="true" />
+                <span className="transport-fps">
+                  <b>{state.fps}</b> fps · 实时 ×<b>{state.real_time_factor.toFixed(2)}</b>
+                </span>
+              </>
+            )}
+            {(push || loaded) && <span className="transport-gap" aria-hidden="true" />}
+            {push && (
+              <button type="button" onClick={() => client.send({ type: 'push' })}>
+                <Push /> {push}
+              </button>
+            )}
+            <button type="button" disabled={!loaded} onClick={() => client.send({ type: 'reset' })}>
+              <Reset /> 重置
+            </button>
+          </div>
+          {client.error && (
+            <p className="failure stage-failure" role="alert">
+              {client.error.reason}
+              {client.error.fix ? ` 修法：${client.error.fix}` : ''}
+            </p>
+          )}
+        </main>
+
+        {dock === 'flow' && (
+          <FlowPanel scene={scene} loaded={loaded} state={state} ended={ended} onInternals={toggleInternals} onClose={() => setDock(null)} />
         )}
-      </aside>
+        {dock === 'scene' && (
+          <DetailPanel
+            selection={selection}
+            isShown={selection?.kind === 'scene' && keyOf(selection) === currentId}
+            onOpen={select}
+            onSelectLesson={(lesson) => lesson && select({ kind: 'lesson', lesson })}
+            onClose={() => setDock(null)}
+          />
+        )}
+        {dock === 'keys' && <KeysPanel scene={scene} onClose={() => setDock(null)} />}
+
+        <nav className="rail" aria-label="面板">
+          {RAIL.map(({ tab, label, title, icon: Icon }) => {
+            const active = tab === 'internals' ? internals : tab === 'viewport' ? !dock && !internals : dock === tab
+            return (
+              <button
+                key={label}
+                type="button"
+                className={`rail-item${active ? ' is-active' : ''}`}
+                title={title}
+                aria-pressed={active}
+                onClick={() => {
+                  if (tab === 'internals') toggleInternals()
+                  else if (tab === 'viewport') onlyViewport()
+                  else showDock(tab)
+                }}
+              >
+                <Icon />
+                <span>{label}</span>
+              </button>
+            )
+          })}
+        </nav>
+      </div>
+
+      <footer className="statusbar">
+        <span className="status">
+          <i className={`dot ${held ? 'is-held' : running ? 'is-on' : 'is-off'}`} aria-hidden="true" />
+          {state ? (held ? '回合结束' : running ? '运行中' : '已暂停') : '未加载'}
+        </span>
+        {ended && !held && (
+          <span className="status">
+            上一回合：{finished(ended.terminated_by) ? '任务完成' : '回合结束'} — {ended.label ?? ended.terminated_by ?? ''}
+          </span>
+        )}
+        <span className="statusbar-right">
+          <span>{client.backend ? '后端 已连接' : '后端 未连接（内置场景不需要后端）'}</span>
+          {client.engineVersion && <span>引擎 mjswan {client.engineVersion}</span>}
+        </span>
+      </footer>
     </div>
   )
 }

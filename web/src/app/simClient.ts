@@ -20,6 +20,8 @@ export interface SimError {
 export class SimClient {
   readonly frame: HTMLIFrameElement
   ready = false
+  /** The simulation engine's name and version, as the Sim Host reports them. */
+  engineVersion: string | null = null
   backend = false
   loaded: LoadedInfo | null = null
   state: SimState | null = null
@@ -67,6 +69,7 @@ export class SimClient {
     switch (message.type) {
       case 'ready':
         this.ready = true
+        this.engineVersion = message.engine.version
         break
       case 'backend':
         this.backend = message.connected
@@ -134,5 +137,11 @@ export class SimClient {
 
   internals(open: boolean): void {
     this.send({ type: 'internals', open })
+    // Taken as done at once: the layout is worked out from it in the same frame, and the Sim
+    // Host's own word arrives a frame or two later and says the same.
+    if (this.internalsOpen === open) return
+    this.internalsOpen = open
+    this.revision += 1
+    for (const listener of this.listeners) listener()
   }
 }
