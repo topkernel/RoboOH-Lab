@@ -1,0 +1,51 @@
+# RoboOH-Lab 配置示例。复制为 robooh.toml 后按本机情况修改。
+# robooh.toml 是本机文件，不纳入版本库。优先级：环境变量 > 本文件 > 默认值。
+# 环境变量写法：ROBOOH_LAB__TOOLCHAINS__LEROBOT__KIND=conda
+
+[server]
+host = "127.0.0.1"
+port = 8000
+# data_dir = "/path/to/data"        # 默认 <仓库>/data
+
+# ---------------------------------------------------------------------------------------
+# 工具链：后端通过它们启动子进程，自己不安装任何训练依赖。
+# kind 取值：conda（按环境名）| uv（按工程目录）| system（PATH）| disabled
+# ---------------------------------------------------------------------------------------
+
+[toolchains.lerobot]
+kind = "conda"
+name = "lerobot"
+
+# mjlab 是一个 uv 工程（克隆下来的仓库根目录）。
+# 注意：mjlab 官方发行版只支持 NVIDIA；AMD 需要 ROCm 实验分支。
+# [toolchains.mjlab]
+# kind = "uv"
+# project = "/path/to/mjlab"
+
+# mjswan 固定依赖 mujoco==3.11.0，必须与 lerobot 环境分开。
+# [toolchains.mjswan]
+# kind = "conda"
+# name = "mjswan"
+
+[toolchains.ros]
+kind = "conda"
+name = "ros-humble"
+
+[ros_bridge]
+port = 9090
+host = "localhost"      # 浏览器连接用的地址
+# address = ""          # rosbridge 的绑定地址；默认全部接口，建议保持本机
+
+[rua]
+max_turns = 12
+allow_remote_llm = false
+default_llm_endpoint = "http://127.0.0.1:11434/v1"
+ollama_base_url = "http://127.0.0.1:11434"
+
+[training]
+max_concurrent_gpu_jobs = 1
+# huggingface.co 不可达时可指向镜像；留空则不改动训练进程的环境。
+# hf_endpoint = "https://hf-mirror.com"
+
+[wma]
+# endpoint_url = "http://127.0.0.1:8001"

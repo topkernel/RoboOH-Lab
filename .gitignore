@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---- RoboOH-Lab ----
+# Local configuration and runtime data
+robooh.toml
+data/
+# Front end
+web/node_modules/
+web/public/vendor/
+web/*.tsbuildinfo
+# Note: the stock template above also ignores any directory named lib/, dist/, build/, env/, var/
+# Scene bundles generated into the front end for engine-only checks
+web/public/sim/
