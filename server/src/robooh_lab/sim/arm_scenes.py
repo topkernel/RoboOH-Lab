@@ -137,6 +137,22 @@ def _keys(arm: Arm) -> list[ControlBinding]:
     ]
 
 
+# -- what an agent is told about the arm ----------------------------------------------------------------
+#
+# What an agent needs to drive the arm, and nothing it would have to guess: the frames, the units,
+# how the tool can be tilted, and where it cannot reach — measured with the rehearsal's control
+# law in real MuJoCo (`tests/test_arm_scenes.py` keeps the telling points).
+
+AGENT_TILT = (
+    "工具在「底座—目标点」所在的竖直平面内俯仰，pitch 为俯仰角（0 水平，90° 竖直向下）："
+    "yaw 取目标点相对底座的方位角 atan2(y, x) 时姿态完全做得到，yaw 取别的值，差出来的角度如实报在 "
+    "orientation_error_rad 里。"
+    "实测的工作范围：竖直的工具只在离桌面约 5 厘米以内做得到，离桌 10 厘米时俯仰 60° 左右可行，"
+    "越靠近底座越要竖直；够不着的位姿，手会到尽可能近的地方，stop_reason 为 stalled，"
+    "position_error_m 与 orientation_error_rad 说明差在哪。"
+)
+
+
 # -- the pick -------------------------------------------------------------------------------------
 
 
@@ -220,8 +236,9 @@ def pick_build() -> Builtin:
         },
         terminations={"placed": "方块放进目标区并松开", "time_out": "超时"},
         rua={
-            "summary": "一次让一条臂把捏合点移到给定位置：x 向前、y 向左、z 向上，单位米，相对底座；"
-            "俯仰角 0° 为水平向前、90° 为竖直向下",
+            "summary": "臂名 arm。move 的 pose 是捏合点在世界系下的位姿 [x, y, z, roll, pitch, yaw]，"
+            "单位米与弧度（固定轴 XYZ）。这个世界系就是臂的底座系：x 向前、y 向左、z 向上，桌面在 z=-0.28，"
+            "方块与目标区都在 robooh.json 的 reset 与终止条件里。" + AGENT_TILT,
             "arms": {
                 "arm": {
                     "kind": "ik",
@@ -387,8 +404,20 @@ def fold_build() -> Builtin:
         },
         terminations={"folded": "毛巾三折完成并松开", "time_out": "超时"},
         rua={
-            "summary": "臂名取 left 或 right；一次让一条臂把捏合点移到给定位置：x 向前（朝桌子中央）、"
-            "y 向左、z 向上，单位米，相对各自底座；俯仰角 0° 为水平向前、90° 为竖直向下",
+            "summary": "臂名 left 或 right。move 的 pose 是捏合点在世界系下的位姿 "
+            "[x, y, z, roll, pitch, yaw]，"
+            "单位米与弧度（固定轴 XYZ）。世界系：桌面在 z=-0.28，原点在两臂之间；毛巾沿 x 轴摊开，"
+            "中缝在原点；左臂底座在 (-0.26, 0, 0) 朝 +x，右臂底座在 (0.26, 0, 0) 朝 -x。"
+            "每条臂的工具在「自己的底座—目标点」所在的竖直平面内俯仰，"
+            "pitch 为俯仰角（0 水平，90° 竖直向下）："
+            "yaw 取目标点相对该臂底座的方位角（左臂 atan2(y, x+0.26)，右臂 atan2(-y, 0.26-x)）"
+            "时姿态完全做得到，"
+            "yaw 取别的值，差出来的角度如实报在 orientation_error_rad 里。"
+            "实测的工作范围：竖直的工具只在离桌面约 5 厘米以内做得到，离桌 10 厘米时俯仰 60° 左右可行，"
+            "越靠近底座越要竖直；够不着的位姿，手会到尽可能近的地方，stop_reason 为 stalled，"
+            "position_error_m 与 orientation_error_rad 说明差在哪。"
+            "夹爪用 0–1 的归一化开度 gripper：合到 0.5 以下并捏住东西时 opening_status 为 holding，"
+            "held 给出捏住的刚体名。",
             "arms": {
                 "left": {
                     "kind": "ik",
