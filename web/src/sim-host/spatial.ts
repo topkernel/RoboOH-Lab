@@ -21,6 +21,12 @@ export const vec3 = (values: Numbers, start: number): Vec3 => [
   at(values, start + 2),
 ]
 
+/**
+ * The three numbers at `start + 3k`: the first column of the rotation stored row-major at `start`,
+ * which is where whatever the rotation describes points its x-axis.
+ */
+export const column0 = (m: Numbers, start: number): Vec3 => [at(m, start), at(m, start + 3), at(m, start + 6)]
+
 export const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 export const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 export const scale = (a: Vec3, by: number): Vec3 => [a[0] * by, a[1] * by, a[2] * by]

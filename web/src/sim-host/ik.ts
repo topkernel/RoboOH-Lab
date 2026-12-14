@@ -21,6 +21,7 @@ import { findJoint, findNamed, requireNamed, strings, type MjData, type MjModel,
 import {
   add,
   at,
+  column0,
   cross,
   dot,
   multiply,
@@ -271,9 +272,14 @@ export class IkCommand {
     }
   }
 
-  /** Where the arm really is: the pinch point and the tool direction, read from the simulation. */
+  /**
+   * Where the arm really is: the pinch point and the tool direction, read from the simulation.
+   * The direction is the site's x-axis, the first *column* of its rotation: its first row is the
+   * same numbers only where that rotation happens to be symmetric, which hid the difference until
+   * an arm was stood round the other way.
+   */
   actual(): Pose {
-    return { point: vec3(this.data.site_xpos, 3 * this.site), axis: vec3(this.data.site_xmat, 9 * this.site) }
+    return { point: vec3(this.data.site_xpos, 3 * this.site), axis: column0(this.data.site_xmat, 9 * this.site) }
   }
 
   /** How far the arm is from its goal: the pinch point in metres, the tool direction in radians. */
@@ -315,7 +321,10 @@ export class IkCommand {
     })
     this.mujoco.mj_kinematics(this.model, this.scratch)
     this.mujoco.mj_comPos(this.model, this.scratch)
-    return { point: vec3(this.scratch.site_xpos, 3 * this.site), axis: vec3(this.scratch.site_xmat, 9 * this.site) }
+    return {
+      point: vec3(this.scratch.site_xpos, 3 * this.site),
+      axis: column0(this.scratch.site_xmat, 9 * this.site),
+    }
   }
 
   /** Whether this MuJoCo build's `mj_jacSite` fills the arrays it is handed. */
