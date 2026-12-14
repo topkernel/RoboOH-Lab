@@ -146,18 +146,23 @@ RL_CPU_MAX_ITERATIONS = 300
 
 
 def recommend_rl_cpu() -> dict[str, Any]:
-    """A first run on the processor. Measured on a 32-core machine (2026-12-14), 64 environments
-    of `jumper.tripod` at 0.55–0.65 s an iteration: by the hundredth the robot stands through a
-    whole episode (20 s, upright 0.99, never falling); at three hundred the mean reward is still
-    climbing (-4, against 27 at fifteen hundred) and the velocity error has barely moved, so
-    walking takes thousands of iterations, hours on a processor."""
+    """A first run on the processor. Measured on a 32-core machine (2026-12-14) with
+    `jumper.tripod`, 8 threads: 64 environments at 0.55–0.65 s an iteration, 256 at 2.1 s,
+    1024 at 8.4 s, the task's own default of 4096 at 36 s and 30 GB of memory — which is why a
+    processor trains 64. What 64 gives: by the hundredth iteration the robot stands through a
+    whole episode (20 s, upright 0.99, never falling); the mean reward keeps climbing for a
+    long while (-4 at 300, 27 at 1500, 37 at 9500) while the velocity error barely moves (0.4
+    m/s, against commands within ±0.5). At nine and a half thousand it still does not walk: the
+    policy was seen in the browser standing its ground under a forward command."""
     return {
         "backend": "cpu",
         "num_envs": RL_CPU_NUM_ENVS,
         "max_iterations": RL_CPU_MAX_ITERATIONS,
         "note": (
             "CPU 后端：64 个并行环境，每次迭代约 0.6 秒，300 次约三分钟；"
-            "跳跳约 100 次就能站稳一整个回合（20 秒），要走好得几千次"
+            "跳跳约 100 次就能站稳一整个回合（20 秒）。"
+            "64 个环境练到近一万次，它站得稳、但还是跟不上速度指令："
+            "这个任务是对着 4096 个并行环境调的，32 核机器上那个规模每次迭代约 36 秒"
         ),
     }
 

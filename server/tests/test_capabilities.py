@@ -166,7 +166,9 @@ def test_a_processor_is_enough_to_train_reinforcement_learning() -> None:
         "max_iterations": RL_CPU_MAX_ITERATIONS,
         "note": (
             "CPU 后端：64 个并行环境，每次迭代约 0.6 秒，300 次约三分钟；"
-            "跳跳约 100 次就能站稳一整个回合（20 秒），要走好得几千次"
+            "跳跳约 100 次就能站稳一整个回合（20 秒）。"
+            "64 个环境练到近一万次，它站得稳、但还是跟不上速度指令："
+            "这个任务是对着 4096 个并行环境调的，32 核机器上那个规模每次迭代约 36 秒"
         ),
     }
     # It is also an environment a replay bundle can be built in, and a way to evaluate.
