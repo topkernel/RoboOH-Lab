@@ -7,13 +7,18 @@
 import type { ReactNode } from 'react'
 import type { EpisodeEnd, LoadedInfo, SimState } from '../shared/protocol'
 import type { SceneMeta } from '../shared/scene'
-import { Contract, hasContract } from './Contract'
+import { Contract, hasContract, physicsOf } from './Contract'
 import { LESSONS, paradigmName, type Lesson, type Standing, type TreeSelection } from './course'
 import { Close } from './icons'
 
 export type DockTab = 'flow' | 'scene' | 'keys'
 
 export const DOCK_TITLE: Record<DockTab, string> = { flow: '链路', scene: '场景', keys: '按键' }
+
+/** What the build was warned while building the scene, as the bundle kept them: `where: text`. */
+const buildNotes = (source: Record<string, unknown>): string[] =>
+  Array.isArray(source.notes) ? source.notes.filter((note): note is string => typeof note === 'string') : []
+const text = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '')
 
 function Frame({ tab, onClose, children }: { tab: DockTab; onClose(): void; children: ReactNode }) {
   return (
@@ -66,19 +71,28 @@ const step = (name: string, value: string, detail: string) => (
 
 export function FlowPanel({ scene, loaded, state, ended, onInternals, onClose }: FlowProps) {
   const driven = loaded?.policy_role === 'policy'
+  // What the Lab calls the policy that is loaded; the bundle's own name for it otherwise.
+  const policy = scene?.policies.find((candidate) => candidate.id === loaded?.policy_id)?.name
+  // How far physics moves in a control step, when the scene's build said: four 0.005 s steps here.
+  const physics = loaded ? physicsOf(loaded.contract) : null
+  const stepping = physics
+    ? physics.substeps !== undefined
+      ? `${text(physics.substeps)} 步 × ${text(physics.timestep)} 秒`
+      : `${text(physics.timestep)} 秒`
+    : null
   return (
     <Frame tab="flow" onClose={onClose}>
       <p className="muted small">每一个控制步（{loaded?.control_hz ?? '—'} 分之一秒）都走一遍下面五步。</p>
       <ol className="flow">
         {step('场景', scene?.name ?? '—', '机器人和它所在的世界')}
         {step('观测', `${loaded?.obs_dim ?? '—'} 维`, '策略在这一步看到的数字')}
-        {step('策略', driven ? (loaded?.policy_name ?? '已加载') : '没有策略', driven ? '把观测变成动作' : '机器人只受物理约束，和你的按键')}
+        {step('策略', driven ? (policy ?? loaded?.policy_name ?? '已加载') : '没有策略', driven ? '把观测变成动作' : '机器人只受物理约束，和你的按键')}
         {step('动作', `${loaded?.act_dim ?? '—'} 维`, '策略的回答，或你按出来的指令')}
         <li className="flow-node">
           <i>物理</i>
           <div>
-            <b>{loaded?.control_hz ?? '—'} Hz</b>
-            <span>物理往前走一步</span>
+            <b>{stepping ?? `${loaded?.control_hz ?? '—'} Hz`}</b>
+            <span>{stepping ? '每一拍里物理往前走的' : '物理往前走一步'}</span>
           </div>
         </li>
       </ol>
@@ -161,6 +175,7 @@ export function DetailPanel({ selection, isShown, onOpen, onSelectLesson, onClos
   const scene = sceneRef?.scene ?? null
   const lesson = selection?.kind === 'lesson' ? selection.lesson : null
   const planned = selection?.kind === 'planned' ? selection.item : null
+  const notes = scene ? buildNotes(scene.source) : []
   return (
     <Frame tab="scene" onClose={onClose}>
       {scene && (
@@ -210,6 +225,26 @@ export function DetailPanel({ selection, isShown, onOpen, onSelectLesson, onClos
               <Contract policy={policy} />
             </Section>
           ))}
+          {notes.length > 0 && (
+            <Section title="构建时的提醒">
+              <p className="muted small">
+                这个场景是用 mjswan 的 Builder 从任务构建出来的。构建时 Builder 说过下面这些话，原样留在这里，点开看；场景最终按什么物理设置推进，见上面策略一栏的「回合与物理」。
+              </p>
+              <ul className="plain build-notes">
+                {notes.map((note) => {
+                  const cut = note.indexOf(': ')
+                  return (
+                    <li key={note}>
+                      <details>
+                        <summary>{cut < 0 ? '构建' : note.slice(0, cut)}</summary>
+                        <pre>{cut < 0 ? note : note.slice(cut + 2)}</pre>
+                      </details>
+                    </li>
+                  )
+                })}
+              </ul>
+            </Section>
+          )}
           {scene.simplifications.length > 0 && (
             <Section title="省略了什么">
               <ul className="plain">

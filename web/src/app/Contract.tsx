@@ -1,8 +1,9 @@
 /**
  * What a trained policy is given and does, as its bundle recorded it: the terms it observes, the
- * action it puts out, the command it is told, and what is randomised around it. A scene written
- * in this repository states its contract in a few words of its own and needs none of this; one
- * built from a task carries what the build traced (see the backend's `sim/task_build.py`).
+ * action it puts out, what turns that action into force, how long an episode runs and how the
+ * scene steps, the command it is told, and what is randomised around it. A scene written in this
+ * repository states its contract in a few words of its own and needs none of this; one built
+ * from a task carries what the build traced (see the backend's `sim/task_build.py`).
  */
 
 import type { ReactNode } from 'react'
@@ -40,9 +41,26 @@ const ACTION_KINDS: Record<string, string> = {
   joint_velocity: '关节速度目标',
   torque: '力矩',
 }
+/** What an actuator law is in words, by the function the build traced it from; one that is not here keeps the task's own description. */
+const LAW_NAMES: Record<string, string> = { ServoCurveActuator: '舵机规律' }
+const LAW_WORDS: Record<string, string> = { ServoCurveActuator: 'PD 算出力矩，再按实测的力矩—转速曲线限幅' }
+const INTEGRATORS: Record<string, string> = {
+  euler: '欧拉法',
+  rk4: '四阶龙格库塔',
+  implicit: '隐式欧拉',
+  implicitfast: '隐式快速法',
+}
+const SOLVERS: Record<string, string> = { pgs: '投影高斯—赛德尔', cg: '共轭梯度', newton: '牛顿法' }
 /** mjlab's `reset_root_state_uniform` draws in this order: pose, then velocity. */
 const POSE_AXES = ['x', 'y', 'z', '翻滚', '俯仰', '朝向', 'vx', 'vy', 'vz', 'ωx', 'ωy', 'ωz']
 const TWIST_AXES = ['前进', '平移', '转向']
+/**
+ * mjlab's `UniformVelocityCommand` with `heading_command` draws four more lots after the heading
+ * to turn to, in this order (`_resample_command`): each a 0–1 draw against the share of
+ * environments that turn to the heading, stand still, are told velocities in the world frame, and
+ * only ever go forward. The shares themselves are constants inside the traced graph.
+ */
+const HEADING_AXES = ['目标朝向', '抽签：朝目标转', '抽签：站着不动', '抽签：按世界坐标系给', '抽签：只往前走']
 
 const number = (value: number): string => String(Number(value.toPrecision(3)))
 
@@ -54,14 +72,17 @@ function range(pair: unknown): string | null {
   return lo === -hi ? `±${number(hi)}` : `${number(lo)} – ${number(hi)}`
 }
 
+/** `[lo, hi]`, or a list of such: a term's parameters spell a range either way. */
+const pairsOf = (value: unknown): unknown[] | null =>
+  Array.isArray(value) && value.length > 0 ? (value.every((item) => typeof item === 'number') ? [value] : value) : null
+
 /** A list of ranges with the names of what they range over, leaving out the ones that are nothing. */
 function ranges(pairs: unknown, axes: string[] = []): string[] {
   const out: string[] = []
-  if (!Array.isArray(pairs)) return out
-  pairs.forEach((pair, index) => {
+  for (const [index, pair] of (pairsOf(pairs) ?? []).entries()) {
     const shown = range(pair)
     if (shown) out.push(axes[index] ? `${axes[index]} ${shown}` : shown)
-  })
+  }
   return out
 }
 
@@ -84,6 +105,10 @@ const functionOf = (func: string): string => func.split(':').pop() ?? func
 /** Whether a policy's contract is one to draw: a built one lists its terms. */
 export const hasContract = (policy: PolicyMeta | null | undefined): boolean =>
   list(policy?.contract.observations).length > 0 || entries(policy?.contract.actions).length > 0
+
+/** How the scene steps, as the build read it back from the bundle; null for a scene that never said. */
+export const physicsOf = (contract: Record<string, unknown>): RecordOf | null =>
+  isRecord(contract.physics) ? contract.physics : null
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -110,6 +135,9 @@ export function Contract({ policy }: { policy: PolicyMeta }) {
   const contract = policy.contract
   const observations = list(contract.observations)
   const actions = entries(contract.actions)
+  const laws = entries(contract.actuators)
+  const physics = physicsOf(contract)
+  const bias = isRecord(contract.encoder_bias) ? contract.encoder_bias : null
   const commands = entries(contract.commands)
   const events = list(contract.events)
   const source = policy.source
@@ -119,6 +147,21 @@ export function Contract({ policy }: { policy: PolicyMeta }) {
     source.num_envs ? `${text(source.num_envs)} 个并行环境` : '',
     text(source.device),
   ].filter(Boolean)
+  const hz = Number(contract.control_hz)
+  const seconds = Number(contract.episode_length_s)
+  // What turns an action into force: a law traced from the task's own actuator, or the action's own PD.
+  const drive = [
+    ...actions
+      .filter(([, action]) => action.stiffness !== undefined)
+      .map(
+        ([name, action]) =>
+          `动作项自带的 PD（${name}）：刚度 ${text(action.stiffness)}${action.damping === undefined ? '' : `，阻尼 ${text(action.damping)}`}`,
+      ),
+    ...laws.map(([name, law]) => {
+      const kind = functionOf(text(law.func))
+      return `${LAW_NAMES[kind] ?? name}（${text(law.joints)} 个关节）：${LAW_WORDS[kind] ?? text(law.doc)}`
+    }),
+  ]
   return (
     <>
       {policy.summary && <p>{policy.summary}</p>}
@@ -192,6 +235,26 @@ export function Contract({ policy }: { policy: PolicyMeta }) {
           />
         </Part>
       )}
+      {drive.length > 0 && (
+        <Part title="怎么变成力">
+          <Lines lines={drive} />
+        </Part>
+      )}
+      {(seconds > 0 || physics) && (
+        <Part title="回合与物理">
+          <Lines
+            lines={[
+              seconds > 0 && hz > 0 ? `一回合 ${number(seconds)} 秒（${Math.round(seconds * hz)} 拍），到点停住，等下一回合` : '',
+              physics
+                ? `每一拍 ${physics.substeps !== undefined ? `${text(physics.substeps)} 个物理步 × ${number(Number(physics.timestep))} 秒` : number(Number(physics.timestep))}`
+                : '',
+              physics
+                ? `${INTEGRATORS[text(physics.integrator)] ?? text(physics.integrator)}积分，${SOLVERS[text(physics.solver)] ?? text(physics.solver)}求解，最多迭代 ${text(physics.iterations)} 次`
+                : '',
+            ]}
+          />
+        </Part>
+      )}
       {commands.length > 0 && (
         <Part title="被告知的">
           <Lines
@@ -200,7 +263,7 @@ export function Contract({ policy }: { policy: PolicyMeta }) {
                 ? `每 ${command.resampling_time_range.map(number).join('–')} 秒重新抽一次`
                 : ''
               const twist = command.command_field === 'vel_command_b'
-              const spans = ranges(command.rand_ranges, twist ? TWIST_AXES : [])
+              const spans = ranges(command.rand_ranges, twist ? [...TWIST_AXES, ...HEADING_AXES] : [])
               return `速度指令（${name}）：${[spans.join('、'), again].filter(Boolean).join('；') || '由场景给定'}`
             })}
           />
@@ -213,7 +276,13 @@ export function Contract({ policy }: { policy: PolicyMeta }) {
               const axes = event.name === 'reset_base' ? POSE_AXES : []
               const spans = rangesOf(event, axes)
               const what = `${EVENT_NAMES[text(event.name)] ?? text(event.name)}（${WHEN[text(event.mode)] ?? text(event.mode)}）`
-              return `${what}：${spans.join('、') || '范围都是 0，等于不随机'}`
+              // The Builder leaves the encoder bias to the policy's own config: the build drew one
+              // and wrote it into the bundle, where the page cannot read it back value by value.
+              const fixed =
+                event.name === 'encoder_bias' && bias && Array.isArray(bias.range)
+                  ? `${range(bias.range) ?? ''}，回放用的那一次抽的值固定在场景包里`
+                  : ''
+              return `${what}：${fixed || spans.join('、') || '范围都是 0，等于不随机'}`
             })}
           />
         </Part>
