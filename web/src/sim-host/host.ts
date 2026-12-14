@@ -24,6 +24,7 @@ import type {
   FromHost,
   SimFeature,
   SimState,
+  TapFrame,
   ToHost,
   WsToHost,
 } from '../shared/protocol'
@@ -229,7 +230,7 @@ export class SimHost {
   private internalsView(): InternalsView {
     const engine = this.engine
     const state = engine?.getState()
-    const frame = tap.latest
+    const frame = this.episodeFrame()
     const info = this.loaded?.info
     const contract = info?.contract ?? {}
     const labels = new Map((info?.terminations ?? []).map((term) => [term.name, term.label]))
@@ -882,9 +883,21 @@ export class SimHost {
     this.realTimeAt = now
   }
 
+  /**
+   * The last step the episode in progress has run. A recorded frame belongs to the episode it
+   * was recorded in: right after a reset the last frame on record is still the previous
+   * episode's, and reading it as the new one's would show the new episode's number and step
+   * count beside the old one's time and joints.
+   */
+  private episodeFrame(): TapFrame | null {
+    const frame = tap.latest
+    if (!frame || !tracker.current) return frame
+    return frame.tick > tracker.current.tick ? frame : null
+  }
+
   private emitState(): void {
     const state = this.needEngine().getState()
-    const frame = tap.latest
+    const frame = this.episodeFrame()
     const payload: SimState = {
       phase: state.phase,
       loading: state.loading,
