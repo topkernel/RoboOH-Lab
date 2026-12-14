@@ -1,0 +1,454 @@
+"""The two ARM101 scenes built on `so101`: a single-arm pick-and-place, and a two-arm towel fold.
+
+Both were rehearsed with real MuJoCo before being written here (`tests/test_so101.py` keeps
+the rehearsal): the pick ends with the cube inside the goal, the fold with both creases
+turned a half turn. What a person sees is the Sim Host performing those very moves — the
+scripts live in the front end (`sim-host/scripts.ts`) and are named in each scene's `demo`.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .builder import Builtin
+from .models import ControlBinding, PolicyMeta, RoboohBuild, SceneMeta
+from .so101 import (
+    ARM_CONTROL_DT,
+    ARM_SPEC_VERSION,
+    BASE_ABOVE_TABLE,
+    CUBE_HALF,
+    CUBE_START,
+    GRIPPER_CLOSED,
+    GRIPPER_HOME,
+    GRIPPER_SPAN,
+    HOME_JOINTS,
+    PANEL,
+    REACH,
+    ROBOT_SOURCE,
+    TABLE_Z,
+    TOWEL_THICKNESS,
+    Arm,
+    arm_actions,
+    compose_scene,
+    cube_object,
+    goal_object,
+    grasp_name,
+    gripper_command,
+    ik_command,
+    pedestal,
+    reset_arm,
+    room,
+    towel_object,
+    zero_policy,
+)
+
+SCENE_LICENSE = "MIT"
+SCENE_SOURCE = {"kind": "builtin", "repo": "RoboOH-Lab", "path": "assets/robots/so101/so101.xml"}
+
+ROBOT_SIMPLIFICATIONS = [
+    "抓取用约束代替指尖摩擦：夹爪闭合且捏合点在物体旁即视为抓住，松开即放开",
+    "机械臂本身不参与碰撞：不会撞到桌子，也不会自碰",
+    "外观是用基本几何体重画的，运动学、限位与执行器和开源模型一致",
+]
+
+
+def _teleop_policy(*, obs_order: list[str], act_dim: int) -> PolicyMeta:
+    return PolicyMeta(
+        id="teleop",
+        name="遥操作 / 脚本",
+        role="manual",
+        contract={
+            "obs_dim": len(obs_order),
+            "act_dim": act_dim,
+            "control_hz": round(1 / ARM_CONTROL_DT),
+            "obs_order": obs_order,
+            "action": "占位：动作来自人的按键或演示脚本，不来自网络",
+        },
+        summary="不参与控制：机械臂听人的按键、演示脚本或对话指令",
+        source={"kind": "builtin", "method": "零输出占位", "license": SCENE_LICENSE},
+    )
+
+
+def _document(scene: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "format": 11,
+        "version": "0.14.0",
+        "projects": [{"id": "robooh", "name": "RoboOH-Lab", "default": True, "scenes": [scene]}],
+    }
+
+
+def _policy_entry(mdp: str, joints: list[str], obs_dim: int) -> dict[str, Any]:
+    home_gripper = GRIPPER_CLOSED + GRIPPER_HOME * GRIPPER_SPAN
+    return {
+        "id": "teleop",
+        "name": "遥操作 / 脚本",
+        "default": True,
+        "mdp": mdp,
+        "onnx": "policy/teleop.onnx",
+        "policy_joint_names": joints,
+        "policy_num_actions": len(joints),
+        "default_joint_pos": [*HOME_JOINTS, home_gripper] * (len(joints) // 6),
+        "in_keys": ["actor"],
+        "out_keys": ["action"],
+    }
+
+
+# -- the pick -------------------------------------------------------------------------------------
+
+
+def pick_build() -> Builtin:
+    arm = Arm()
+    grasp = {"cube": {"point": [0.0, 0.0, 0.0], "radius": 1.9 * CUBE_HALF, "kind": "weld"}}
+    obs_joints = arm.all_joints
+    obs_order = [
+        *obs_joints,
+        *(f"{joint}_vel" for joint in obs_joints),
+        "cube_x",
+        "cube_y",
+        "cube_z",
+        "goal_x",
+        "goal_y",
+        "goal_z",
+    ]
+    mdp = {
+        "id": "mdp_pick",
+        "observations": {
+            "actor": [
+                {"name": "robooh_joint_state", "joints": obs_joints},
+                {"name": "robooh_body_state", "bodies": ["cube"], "sites": ["goal"]},
+            ]
+        },
+        "actions": arm_actions(arm),
+        "commands": {arm.arm_command: ik_command(arm, grasp), arm.grip_command: gripper_command(arm)},
+        "terminations": {
+            "placed": {
+                "name": "robooh_at_site",
+                "params": {
+                    "body": "cube",
+                    "site": "goal",
+                    "radius": 0.05,
+                    "release_joint": arm.gripper_joint,
+                    "release_above": 0.9,
+                },
+            },
+            "time_out": {"native": "time_out", "time_out": True, "episode_length_s": 45},
+        },
+        "events": [
+            {"name": "robooh_reset_joints", "params": reset_arm(arm)},
+            {
+                "name": "robooh_reset_free",
+                "params": {
+                    "cube": {
+                        "pos": [CUBE_START[0], CUBE_START[1], TABLE_Z + CUBE_HALF + 0.0005],
+                        "xy": [[-0.03, 0.03], [-0.04, 0.04]],
+                        "yaw_deg": [-180, 180],
+                    }
+                },
+            },
+        ],
+    }
+    reach = {key: list(REACH[key]) for key in ("x", "y", "z")}
+    meta = SceneMeta(
+        id="arm101_pick",
+        name="机械臂抓取",
+        category="操作臂",
+        robot="SO-ARM101 单臂 + 方块",
+        description=(
+            "一台六自由度机械臂站在桌边。把捏合点移到方块上方，按下夹住，抬起来，"
+            "放到绿色目标区里。可以自己用键盘操作，也可以看内置的抓取演示。"
+        ),
+        license=SCENE_LICENSE,
+        source={**SCENE_SOURCE, "robot": ROBOT_SOURCE},
+        policies=[_teleop_policy(obs_order=obs_order, act_dim=6)],
+        default_policy="teleop",
+        manual_policy="teleop",
+        controls=[
+            ControlBinding(key="ArrowRight", label="向右伸", command="arm:x", jog={"rate": 0.10}),
+            ControlBinding(key="ArrowLeft", label="向左收", command="arm:x", jog={"rate": -0.10}),
+            ControlBinding(key="KeyW", label="伸向远处", command="arm:y", jog={"rate": 0.10}),
+            ControlBinding(key="KeyS", label="伸向近处", command="arm:y", jog={"rate": -0.10}),
+            ControlBinding(key="ArrowUp", label="抬高", command="arm:z", jog={"rate": 0.10}),
+            ControlBinding(key="ArrowDown", label="降低", command="arm:z", jog={"rate": -0.10}),
+            ControlBinding(key="KeyD", label="手腕竖直", command="arm:pitch", jog={"rate": 30}),
+            ControlBinding(key="KeyA", label="手腕放平", command="arm:pitch", jog={"rate": -30}),
+            ControlBinding(
+                key="Space", label="夹爪 开 / 合", command="grip:opening", toggle={"values": [0.0, 0.9]}
+            ),
+        ],
+        demo={"script": "pick_cube", "label": "抓取放置"},
+        reset={
+            "summary": "每回合开始时，机械臂回到初始姿态，方块在桌面上随机摆放；回合上限 45 秒",
+            "note": f"底座比桌面高 {BASE_ABOVE_TABLE * 100:.0f} 厘米："
+            "这个臂的腕关节只能俯仰 95°，底座不放高就够不到桌面",
+        },
+        terminations={"placed": "方块放进目标区并松开", "time_out": "超时"},
+        rua={
+            "summary": "一次让一条臂把捏合点移到给定位置：x 向前、y 向左、z 向上，单位米，相对底座；"
+            "俯仰角 0° 为水平向前、90° 为竖直向下",
+            "arms": {
+                "arm": {
+                    "kind": "ik",
+                    "command": arm.arm_command,
+                    "gripper": f"{arm.grip_command}:opening",
+                    "site": arm.site,
+                    "range": reach,
+                    "pitch": list(REACH["pitch"]),
+                }
+            },
+        },
+        simplifications=ROBOT_SIMPLIFICATIONS,
+        collectible=True,
+        evaluable=True,
+        control_hz=round(1 / ARM_CONTROL_DT),
+        record={
+            "fps": 30,
+            "obs_names": [*obs_joints, "cube_x", "cube_y", "cube_z"],
+            "action_names": list(obs_joints),
+            "action_source": "ctrl",
+            "action_actuators": list(obs_joints),
+            "synthetic": {
+                "script": "pick_cube",
+                "episodes": 20,
+                "note": "由内置抓取脚本在随机摆放的方块上生成，图像取自当前视角",
+            },
+            "default_task": "把方块放到绿色目标区",
+        },
+    )
+    build = RoboohBuild(
+        id="builtin_arm101_pick",
+        name="机械臂抓取（内置示例）",
+        kind="builtin",
+        description="SO-ARM101 单臂从桌上抓起方块，放进目标区。"
+        "键盘遥操作、演示脚本、采集与行为克隆都从这里开始。",
+        source=SCENE_SOURCE,
+        spec_version=ARM_SPEC_VERSION,
+        scenes=[meta],
+    )
+    document = _document(
+        {
+            "id": meta.id,
+            "name": meta.name,
+            "scene": "scene.mjz",
+            "control_dt": ARM_CONTROL_DT,
+            "camera": {
+                "lookat": [0.13, 0.0, -0.17],
+                "distance": 0.95,
+                "elevation": -22.0,
+                "azimuth": 90.0,
+                "origin_type": "WORLD",
+            },
+            "mdps": [mdp],
+            "policies": [_policy_entry("mdp_pick", obs_joints, len(obs_order))],
+        }
+    )
+    objects = room((0.14, 0.0), (0.27, 0.21)) + pedestal(0.0) + goal_object() + cube_object()
+    mjcf = compose_scene([arm], objects=objects, grasps=[(arm.body, "cube", "weld")])
+    return Builtin(
+        build=build,
+        document=document,
+        policies={"teleop": zero_policy(obs_dim=len(obs_order), act_dim=6)},
+        mjz={"scene.xml": mjcf.encode("utf-8")},
+    )
+
+
+# -- the fold -------------------------------------------------------------------------------------
+
+
+def fold_build() -> Builtin:
+    left = Arm("left_", (-0.26, 0.0, 0.0), 0.0)
+    right = Arm("right_", (0.26, 0.0, 0.0), 3.141592653589793)
+    arms = (left, right)
+    # Each arm pinches near the outer end of its own end panel; both may in principle pinch
+    # any panel, so every gripper has a point constraint with each of the three.
+    reach = PANEL[0] - 0.014
+    points = {
+        "towel_1": {"point": [0.014, 0.0, 0.0], "radius": 0.03, "kind": "connect"},
+        "towel_2": {"point": [PANEL[0] / 2, 0.0, 0.0], "radius": 0.03, "kind": "connect"},
+        "towel_3": {"point": [reach, 0.0, 0.0], "radius": 0.03, "kind": "connect"},
+    }
+    commands: dict[str, Any] = {}
+    actions: dict[str, Any] = {}
+    events: list[dict[str, Any]] = []
+    joints: list[str] = []
+    obs_order: list[str] = []
+    for arm in arms:
+        commands[arm.arm_command] = ik_command(arm, points)
+        commands[arm.grip_command] = gripper_command(arm)
+        actions.update(arm_actions(arm))
+        events.append({"name": "robooh_reset_joints", "params": reset_arm(arm)})
+        joints.extend(arm.all_joints)
+        obs_order.extend(arm.all_joints)
+    obs_order += ["fold_1", "fold_2", "towel_x", "towel_y", "towel_yaw"]
+    mdp = {
+        "id": "mdp_fold",
+        "observations": {
+            "actor": [
+                {"name": "robooh_joint_state", "joints": joints, "joint_vel": False},
+                # The first joint term already feeds the state tap once a step; this one must not.
+                {
+                    "name": "robooh_joint_state",
+                    "joints": ["fold_1", "fold_2"],
+                    "joint_vel": False,
+                    "tap": False,
+                },
+                {"name": "robooh_body_state", "bodies": ["towel_1"], "pos": "xy", "yaw": True},
+            ]
+        },
+        "actions": actions,
+        "commands": commands,
+        "terminations": {
+            "folded": {
+                "name": "robooh_joint_window",
+                "params": {
+                    "joints": ["fold_1", "fold_2"],
+                    "min": -3.6,
+                    "max": -2.7,
+                    "release_joint": left.gripper_joint,
+                    "release_above": 0.9,
+                },
+            },
+            "time_out": {"native": "time_out", "time_out": True, "episode_length_s": 75},
+        },
+        "events": [
+            *events,
+            {
+                "name": "robooh_reset_free",
+                "params": {
+                    "towel": {
+                        "pos": [-PANEL[0] * 1.5, 0.0, TABLE_Z + TOWEL_THICKNESS / 2 + 0.001],
+                        "xy": [[-0.01, 0.01], [-0.01, 0.01]],
+                        "yaw_deg": [-6, 6],
+                    }
+                },
+            },
+        ],
+    }
+    keys = (
+        ("ArrowRight", "向右伸", "arm:x", 0.10),
+        ("ArrowLeft", "向左收", "arm:x", -0.10),
+        ("KeyW", "伸向远处", "arm:y", 0.10),
+        ("KeyS", "伸向近处", "arm:y", -0.10),
+        ("ArrowUp", "抬高", "arm:z", 0.10),
+        ("ArrowDown", "降低", "arm:z", -0.10),
+        ("KeyD", "手腕竖直", "arm:pitch", 30),
+        ("KeyA", "手腕放平", "arm:pitch", -30),
+    )
+    meta = SceneMeta(
+        id="arm101_fold",
+        name="双臂叠毛巾",
+        category="操作臂",
+        robot="SO-ARM101 双臂 + 毛巾",
+        description=(
+            "两条机械臂隔着一条毛巾面对面。右臂捏住毛巾右端，翻到中间；左臂再捏住左端，"
+            "盖上去——三折完成。内置演示会让两条臂接力折完。"
+        ),
+        license=SCENE_LICENSE,
+        source={**SCENE_SOURCE, "robot": ROBOT_SOURCE},
+        policies=[_teleop_policy(obs_order=obs_order, act_dim=12)],
+        default_policy="teleop",
+        manual_policy="teleop",
+        controls=[
+            *(
+                ControlBinding(key=key, label=label, command=command, jog={"rate": rate})
+                for key, label, command, rate in ((k, text, f"right_{c}", r) for k, text, c, r in keys)
+            ),
+            ControlBinding(
+                key="Space", label="夹爪 开 / 合", command="right_grip:opening", toggle={"values": [0.0, 0.9]}
+            ),
+        ],
+        demo={"script": "fold_towel", "label": "双臂叠毛巾"},
+        reset={
+            "summary": "每回合开始时，两条臂回到初始姿态，毛巾摊平在桌上；回合上限 75 秒",
+            "note": "键盘操作的是右臂；左臂由演示脚本或对话指令驱动",
+        },
+        terminations={"folded": "毛巾三折完成并松开", "time_out": "超时"},
+        rua={
+            "summary": "臂名取 left 或 right；一次让一条臂把捏合点移到给定位置：x 向前（朝桌子中央）、"
+            "y 向左、z 向上，单位米，相对各自底座；俯仰角 0° 为水平向前、90° 为竖直向下",
+            "arms": {
+                "left": {
+                    "kind": "ik",
+                    "command": left.arm_command,
+                    "gripper": f"{left.grip_command}:opening",
+                    "site": left.site,
+                    "range": {key: list(REACH[key]) for key in ("x", "y", "z")},
+                    "pitch": list(REACH["pitch"]),
+                },
+                "right": {
+                    "kind": "ik",
+                    "command": right.arm_command,
+                    "gripper": f"{right.grip_command}:opening",
+                    "site": right.site,
+                    "range": {key: list(REACH[key]) for key in ("x", "y", "z")},
+                    "pitch": list(REACH["pitch"]),
+                },
+            },
+        },
+        simplifications=[
+            *ROBOT_SIMPLIFICATIONS,
+            "毛巾是三片铰接的刚性布片，只能沿两条折线折叠，不会垂坠或起皱",
+        ],
+        collectible=True,
+        evaluable=True,
+        control_hz=round(1 / ARM_CONTROL_DT),
+        record={
+            "fps": 30,
+            "obs_names": [*joints, "fold_1", "fold_2", "towel_x", "towel_y", "towel_yaw"],
+            "action_names": list(joints),
+            "action_source": "ctrl",
+            "action_actuators": list(joints),
+            "synthetic": {
+                "script": "fold_towel",
+                "episodes": 12,
+                "note": "由内置双臂脚本生成，毛巾位置小幅随机",
+            },
+            "default_task": "两条臂接力把毛巾三折",
+        },
+    )
+    build = RoboohBuild(
+        id="builtin_arm101_fold",
+        name="双臂叠毛巾（内置示例）",
+        kind="builtin",
+        description="两条 SO-ARM101 接力把一条毛巾三折。展示双臂协作，也是一份多臂示教的起点。",
+        source=SCENE_SOURCE,
+        spec_version=ARM_SPEC_VERSION,
+        scenes=[meta],
+    )
+    document = _document(
+        {
+            "id": meta.id,
+            "name": meta.name,
+            "scene": "scene.mjz",
+            "control_dt": ARM_CONTROL_DT,
+            "camera": {
+                "lookat": [0.0, 0.0, -0.19],
+                "distance": 1.2,
+                "elevation": -26.0,
+                "azimuth": 90.0,
+                "origin_type": "WORLD",
+            },
+            "mdps": [mdp],
+            "policies": [_policy_entry("mdp_fold", joints, len(obs_order))],
+        }
+    )
+    objects = (
+        room((0.0, 0.0), (0.36, 0.21))
+        + pedestal(-0.26, "pedestal_left")
+        + pedestal(0.26, "pedestal_right")
+        + towel_object()
+    )
+    grasps = [(arm.body, panel, "connect") for arm in arms for panel in points]
+    mjcf = compose_scene(arms, objects=objects, grasps=grasps)
+    return Builtin(
+        build=build,
+        document=document,
+        policies={"teleop": zero_policy(obs_dim=len(obs_order), act_dim=12)},
+        mjz={"scene.xml": mjcf.encode("utf-8")},
+    )
+
+
+def builtins() -> list[Builtin]:
+    return [pick_build(), fold_build()]
+
+
+__all__ = ["builtins", "fold_build", "grasp_name", "pick_build"]
