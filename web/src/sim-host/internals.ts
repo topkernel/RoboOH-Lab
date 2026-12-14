@@ -94,6 +94,8 @@ export class InternalsPanel {
     viewport: HTMLElement,
     private readonly view: () => InternalsView,
     private readonly files: () => Promise<SceneFile[]>,
+    /** Told whenever the panel opens or closes, by whichever hand. */
+    private readonly onChange: (open: boolean) => void = () => undefined,
   ) {
     this.button = el('button', 'robooh-internals-toggle', '看内部')
     this.button.type = 'button'
@@ -130,18 +132,22 @@ export class InternalsPanel {
   }
 
   show(): void {
+    if (this.open) return
     this.open = true
     this.drawer.hidden = false
     this.button.classList.add('is-open')
     this.button.setAttribute('aria-expanded', 'true')
     this.draw(performance.now(), true)
+    this.onChange(true)
   }
 
   hide(): void {
+    if (!this.open) return
     this.open = false
     this.drawer.hidden = true
     this.button.classList.remove('is-open')
     this.button.setAttribute('aria-expanded', 'false')
+    this.onChange(false)
   }
 
   /** Called every frame; draws at most five times a second. */

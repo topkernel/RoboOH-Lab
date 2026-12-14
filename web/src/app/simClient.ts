@@ -1,0 +1,109 @@
+/**
+ * The bench page's end of the link to the Sim Host (`design §5.10`): the viewport is an
+ * `<iframe>` of `sim-host.html`, spoken to with the messages of `shared/protocol.ts`.
+ *
+ * What comes back is kept here as it stands — what was loaded, the last telemetry, how the
+ * last episode ended — and a revision number is bumped whenever any of it changes, which is
+ * what a React component subscribes to.
+ */
+
+import type { EpisodeEnd, FromHost, LoadedInfo, SimState, ToHost } from '../shared/protocol'
+
+export interface SimError {
+  code: string
+  reason: string
+  fix?: string
+}
+
+export class SimClient {
+  readonly frame: HTMLIFrameElement
+  ready = false
+  backend = false
+  loaded: LoadedInfo | null = null
+  state: SimState | null = null
+  /** How the episode that ended last ended; cleared when another scene is loaded. */
+  lastEnd: EpisodeEnd | null = null
+  /** The last thing that went wrong, as the Sim Host said it. */
+  error: SimError | null = null
+  /** Whether a person has used the keys in the viewport yet. */
+  typed = false
+  /** Whether the Sim Host's panel over the viewport is open, by whichever hand it was opened. */
+  internalsOpen = false
+  revision = 0
+  private readonly listeners = new Set<() => void>()
+
+  /** Told whenever something above changed; returns what stops it. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  constructor() {
+    this.frame = document.createElement('iframe')
+    this.frame.className = 'robooh-viewport'
+    this.frame.title = '仿真视口'
+    this.frame.src = `${import.meta.env.BASE_URL}sim-host.html`
+    window.addEventListener('message', this.receive)
+    // The Sim Host does not announce itself; it answers a greeting, and messages that reach it
+    // before it is listening are kept and handed over once it is. Asked again until it answers.
+    const greet = (): void => {
+      if (this.ready) return
+      this.send({ type: 'hello' })
+      window.setTimeout(greet, 400)
+    }
+    this.frame.addEventListener('load', greet, { once: true })
+  }
+
+  private receive = (event: MessageEvent<FromHost>): void => {
+    if (event.source !== this.frame.contentWindow) return
+    const message = event.data
+    if (!message || typeof message.type !== 'string') return
+    switch (message.type) {
+      case 'ready':
+        this.ready = true
+        break
+      case 'backend':
+        this.backend = message.connected
+        break
+      case 'loaded':
+        this.loaded = message
+        this.lastEnd = null
+        this.error = null
+        break
+      case 'state':
+        this.state = message
+        break
+      case 'episode_end':
+        this.lastEnd = message
+        break
+      case 'error':
+        this.error = { code: message.code, reason: message.reason, fix: message.fix }
+        break
+      case 'input':
+        this.typed = true
+        break
+      case 'internals':
+        this.internalsOpen = message.open
+        break
+      default:
+        return
+    }
+    this.revision += 1
+    for (const listener of this.listeners) listener()
+  }
+
+  send(message: ToHost): void {
+    this.frame.contentWindow?.postMessage(message, location.origin)
+  }
+
+  load(scene: { build_id: string; project_id: string; scene_id: string; policy_id?: string | null }): void {
+    const policy = scene.policy_id === undefined ? {} : { policy_id: scene.policy_id }
+    this.send({ type: 'load', build_id: scene.build_id, project_id: scene.project_id, scene_id: scene.scene_id, ...policy })
+  }
+
+  internals(open: boolean): void {
+    this.send({ type: 'internals', open })
+  }
+}

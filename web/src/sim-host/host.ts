@@ -212,7 +212,12 @@ export class SimHost {
       if (this.lastLoad) this.handle(this.lastLoad, 'app')
     })
     this.tools = new AgentTools(this.toolContext())
-    this.internals = new InternalsPanel(viewport, () => this.internalsView(), () => this.readSceneFiles())
+    this.internals = new InternalsPanel(
+      viewport,
+      () => this.internalsView(),
+      () => this.readSceneFiles(),
+      (open) => this.transport.emitToPage({ type: 'internals', open }),
+    )
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('blur', this.releaseAll)
@@ -411,6 +416,8 @@ export class SimHost {
         return respond({ type: 'pong', nonce: message.nonce })
       case 'load':
         return this.load(message)
+      case 'internals':
+        return this.showInternals(message.open)
       case 'thumbnail': {
         this.needScene()
         const blob = await this.needEngine().captureThumbnail({ maxDim: 480, quality: 0.8 })

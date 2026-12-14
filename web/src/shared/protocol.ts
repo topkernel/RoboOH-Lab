@@ -7,7 +7,7 @@
  * the other without a translation layer.
  *
  * Who sends what:
- *   - the app (postMessage):  load, command, play/pause/reset, push, demo, thumbnail, hello
+ *   - the app (postMessage):  load, command, play/pause/reset, push, demo, internals, thumbnail, hello
  *   - the backend (WebSocket): tool_call, eval_start, record_start … plus any of the above
  *   - the Sim Host: everything else, mirrored to both so each side can show it
  */
@@ -170,6 +170,8 @@ export type ToHost =
   | (Correlated & { type: 'reset' })
   | (Correlated & { type: 'push'; direction?: 1 | -1 })
   | (Correlated & { type: 'demo'; enabled: boolean })
+  /** Opens or closes the panel over the viewport that shows what goes on under it. */
+  | (Correlated & { type: 'internals'; open: boolean })
   | (Correlated & { type: 'thumbnail' })
   | (Correlated & {
     type: 'eval_start'
@@ -212,6 +214,8 @@ export type FromHost =
   | { type: 'backend'; connected: boolean }
   /** A person pressed a bound key in the viewport (the page hides its "click, then use the arrow keys" hint). */
   | { type: 'input' }
+  /** The panel over the viewport opened or closed, by whichever hand: the page makes room for it. */
+  | { type: 'internals'; open: boolean }
   | ({ type: 'loaded' } & LoadedInfo)
   | {
     type: 'error'

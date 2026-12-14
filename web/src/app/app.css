@@ -1,0 +1,338 @@
+/* The bench app: a light surface around the one dark thing on it, the viewport. */
+
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --text: #1c2530;
+  --muted: #5f6b7a;
+  --border: #dfe3ea;
+  --accent: #2563eb;
+  --accent-soft: #eaf0ff;
+  --ok: #15803d;
+  --warn: #b45309;
+  --fail: #b91c1c;
+  --viewport: #0f1217;
+  font-family:
+    system-ui,
+    -apple-system,
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'Noto Sans CJK SC',
+    sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  line-height: 1.55;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  align-items: center;
+  min-height: 52px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.app-brand {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.app-nav {
+  display: flex;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.app-nav .is-here {
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.app-nav .is-locked::after {
+  content: '（未开始）';
+  font-size: 12px;
+}
+
+.bench {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 380px;
+  gap: 16px;
+  align-items: start;
+  max-width: 1720px;
+  padding: 16px 20px 32px;
+  margin: 0 auto;
+}
+
+.bench h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.bench h3 {
+  margin: 16px 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bench-library,
+.bench-panel {
+  padding: 14px 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.bench-scene {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bench-scene:hover {
+  background: var(--bg);
+}
+
+.bench-scene.is-chosen {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.bench-scene-name {
+  font-weight: 600;
+}
+
+.bench-tags {
+  display: flex;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.bench-tag {
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.bench-about p,
+.bench-about ul {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.bench-about ul {
+  padding-left: 18px;
+  color: var(--muted);
+}
+
+.bench-muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.bench-failure {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--fail);
+  border-radius: 4px;
+  color: var(--fail);
+  background: #fef2f2;
+  font-size: 13.5px;
+}
+
+.bench-viewport {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--viewport);
+}
+
+.robooh-viewport {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.bench-hint {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  padding: 6px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  color: #e6e9ef;
+  background: rgba(17, 20, 26, 0.86);
+  font-size: 13px;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.bench-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.bench-bar button.is-on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.bench-bar label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.bench-bar select {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.bench-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 0;
+  margin: 14px 0 0;
+  list-style: none;
+  counter-reset: node;
+  font-size: 13.5px;
+}
+
+.bench-flow li {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  counter-increment: node;
+}
+
+.bench-flow li:not(:last-child)::after {
+  content: '→';
+  margin-left: 18px;
+  color: var(--muted);
+}
+
+.bench-status {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bench-keys {
+  padding-left: 0;
+  margin: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.bench-keys li {
+  padding: 2px 0;
+}
+
+.bench-keys kbd {
+  display: inline-block;
+  min-width: 26px;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--bg);
+  font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace;
+  text-align: center;
+}
+
+.app-footer {
+  padding: 0 20px 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* The internals panel takes 480 px of the viewport's right; the viewport takes the whole width
+   to keep the scene beside it worth looking at, and what flanked it drops below. */
+.bench--wide .bench-stage {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+.bench--wide .bench-viewport {
+  aspect-ratio: auto;
+  height: clamp(400px, 72vh, 760px);
+}
+
+.bench--wide .bench-library {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.bench--wide .bench-panel {
+  grid-column: 2 / -1;
+  grid-row: 2;
+}
+
+@media (max-width: 1180px) {
+  .bench {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+
+  .bench-library {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .bench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bench-library {
+    grid-column: auto;
+  }
+}
