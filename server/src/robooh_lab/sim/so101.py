@@ -77,7 +77,7 @@ REACH = {"x": (0.08, 0.34), "y": (-0.20, 0.20), "z": (-0.276, -0.04), "pitch": (
 #: Metres per second at which the commanded point moves towards its target.
 IK_SPEED = 0.15
 ARM_CONTROL_DT = 0.02
-ARM_SPEC_VERSION = "3"
+ARM_SPEC_VERSION = "4"
 
 #: The pick scene's cube, and where it may start.
 CUBE_HALF = 0.02
@@ -163,6 +163,22 @@ def grasp_name(gripper: str, held: str) -> str:
     return f"grip_{gripper}_{held}"
 
 
+#: The pairs of goal markers, faint for a goal the hand is on and amber for one it is not.
+MARKERS: tuple[tuple[str, str], ...] = (("", "0.55 0.78 1.00 0.60"), ("_off", "1.00 0.68 0.10 0.95"))
+
+
+def marker(name: str, shape: str, size: str, rgba: str) -> ET.Element:
+    """What shows a goal: one see-through shape on a body of its own — no joint, no collision,
+    no dynamics. It hangs under the arm's first link, which is what makes the engine's viewer
+    keep drawing it as it moves (a body without a jointed ancestor is drawn once, where it
+    starts). It starts far below the floor, where no camera set on the table will see it."""
+    return ET.fromstring(
+        f'<body name="{name}" pos="0 0 -50">'
+        f'<geom name="{name}" type="{shape}" size="{size}" rgba="{rgba}" '
+        f'contype="0" conaffinity="0" group="1" /></body>'
+    )
+
+
 def compose_scene(arms: Sequence[Arm], *, objects: str, grasps: Sequence[tuple[str, str, str]] = ()) -> str:
     """One MJCF: the scene's `objects` (worldbody elements), the arms, and one switched-off
     constraint per (gripper body, graspable body, `GRASP_KINDS`) that a grasp switches on."""
@@ -193,6 +209,13 @@ def compose_scene(arms: Sequence[Arm], *, objects: str, grasps: Sequence[tuple[s
         mount.set("pos", _numbers(arm.pos))
         mount.set("quat", _numbers((math.cos(arm.yaw / 2), 0.0, 0.0, math.sin(arm.yaw / 2))))
         world.append(mount)
+        # Where the eye finds what the arm was asked for: a bead on the goal point and a short
+        # capsule standing for the tool, in a faint pair for a goal the hand is on and an amber
+        # pair for one it is not. The browser's `robooh_ik` places them every control step.
+        link = _child(mount, "body")
+        for suffix, colour in MARKERS:
+            link.append(marker(f"{arm.prefix}ik_goal{suffix}", "sphere", "0.009", colour))
+            link.append(marker(f"{arm.prefix}ik_tool{suffix}", "capsule", "0.003 0.035", colour))
 
     if grasps:
         equality = ET.SubElement(scene, "equality")
