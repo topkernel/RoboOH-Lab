@@ -16,6 +16,9 @@
  *    forgotten at a reset, as the engine forgets every command; a demonstration starts over.
  *  - Keys count only while the viewport has focus. Losing focus (or the tab being hidden)
  *    releases every key.
+ *  - A key held on a slider that waits for a switch turns the switch on while it is held. A
+ *    trained policy's velocity command works that way: off the switch it samples its own
+ *    commands, on it follows the sliders.
  */
 
 import type {
@@ -121,6 +124,72 @@ function mentionsTerm(value: unknown, name: string): boolean {
   return record.name === name || Object.values(record).some((nested) => mentionsTerm(nested, name))
 }
 
+/** The observation group the step is recorded through, beside a policy that has no term of
+ * ours in what it sees. */
+const SIDE_GROUP = 'robooh'
+
+/**
+ * A bundle that mjswan's Builder traced states the whole of its policy's input, so nothing can
+ * be added to it. The engine computes every observation group each step whether or not the
+ * policy reads it, so the step is recorded through a group of our own beside the policy's: the
+ * joints the policy acts with, and its command where it has exactly one.
+ *
+ * Such a bundle names no `policy_joint_names` — the engine takes them from the ONNX's own
+ * metadata — so the joints are read off the action terms, which list them as mjlab does.
+ */
+function withSideTap(policy: PolicyInput | null): PolicyInput | null {
+  const observations = policy?.config.observations
+  if (!policy || !observations || !('actor' in observations)) return policy
+  if (mentionsTerm(observations, 'robooh_joint_state')) return policy
+  const commands = Object.keys(policy.config.commands ?? {})
+  const term: Record<string, unknown> = { name: 'robooh_joint_state' }
+  if (commands.length === 1) term.command = commands[0]
+  const driven = Object.values(policy.config.actions ?? {}).flatMap((action) => {
+    const names = (action as { actuator_names?: unknown } | null)?.actuator_names
+    return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : []
+  })
+  if (driven.length > 0) term.joints = driven
+  return {
+    ...policy,
+    config: { ...policy.config, observations: { ...observations, [SIDE_GROUP]: [term] } },
+  }
+}
+
+/** The joints the policy acts with, as a table can name them: without the entity mjlab prefixes. */
+const drivenJoints = (policy: PolicyInput | null): string[] =>
+  observedJoints(policy).map((joint) => joint.slice(joint.lastIndexOf('/') + 1))
+
+const sideTerm = (policy: PolicyInput | null): Record<string, unknown> | undefined =>
+  (policy?.config.observations?.[SIDE_GROUP] as unknown[] | undefined)?.[0] as
+    | Record<string, unknown>
+    | undefined
+
+/** What mjlab's velocity command calls its axes, in words; anything else goes by its own label. */
+const COMMAND_INPUT_NAMES: Record<string, string> = {
+  lin_vel_x: '前进速度',
+  lin_vel_y: '平移速度',
+  ang_vel_z: '转向角速度',
+}
+
+/**
+ * What the side group observes, named for the tables: a position and a velocity per joint, then
+ * the command's inputs. A bundle built from a task describes its policy's input as a whole, so
+ * there is nothing in it to name what each step is shown by.
+ */
+function sideObsOrder(policy: PolicyInput): string[] {
+  const names = drivenJoints(policy).flatMap((joint) => [`${joint} 位置`, `${joint} 速度`])
+  const group = sideTerm(policy)?.command
+  const entry = typeof group === 'string' ? (policy.config.commands?.[group] ?? null) : null
+  const inputs = (entry as { ui?: { inputs?: unknown } } | null)?.ui?.inputs
+  for (const input of Array.isArray(inputs) ? inputs : []) {
+    const { name, label, type } = (input ?? {}) as { name?: string; label?: string; type?: string }
+    if ((type === 'slider' || type === 'checkbox') && name) {
+      names.push(COMMAND_INPUT_NAMES[name] ?? label ?? name)
+    }
+  }
+  return names
+}
+
 /** The joints the policy acts with: the engine's `policy_joint_names`. */
 function policyNames(policy: PolicyInput | null): string[] {
   return policy?.config.policy_joint_names ?? []
@@ -155,6 +224,10 @@ export class SimHost {
   // commands, by id "<group>:<input>"
   private commandDefaults = new Map<string, number>()
   private commandLimits = new Map<string, [number, number]>()
+  /** What the policy's action is, dimension by dimension, as the tables name it. */
+  private actionNames: string[] = []
+  /** The sliders that wait for a switch, by switch: `{"drive:enabled": ["drive:x", "drive:y"]}`. */
+  private gated = new Map<string, string[]>()
   /** Values set through messages, by the demo script or by an agent. */
   private base = new Map<string, number>()
   /** Keys held right now: command → key code → what the key does. */
@@ -254,7 +327,7 @@ export class SimHost {
       policy: info?.policy_role === 'policy' ? (info.policy_name ?? info.policy_id) : null,
       // The whole observation: the joint-state term's part, then what the terms after it gave.
       obs: { names: stringList(contract.obs_order), values: frame ? [...frame.obs, ...tap.rest] : [] },
-      action: { names: this.meta?.record?.action_names ?? [], values: frame?.action ?? [] },
+      action: { names: this.actionNames, values: frame?.action ?? [] },
       commands: engine && state ? this.commandInfos(state) : [],
       terminations: (state?.mdp.terminations ?? []).map((term) => ({
         name: term.name,
@@ -523,10 +596,12 @@ export class SimHost {
     const sceneInput = await sceneEntry.buildScene()
     sceneInput.plugins = { ...sceneInput.plugins, ...allPlugins }
     const policyInput: PolicyInput | null = policyEntry
-      ? await (async () => {
-          const built = await policyEntry.build()
-          return { ...built, plugins: { ...built.plugins, ...allPlugins } }
-        })()
+      ? withSideTap(
+          await (async () => {
+            const built = await policyEntry.build()
+            return { ...built, plugins: { ...built.plugins, ...allPlugins } }
+          })(),
+        )
       : null
     sceneInput.policy = policyInput
     // The panel shows the files of the scene that is being loaded, not of the one before.
@@ -589,9 +664,16 @@ export class SimHost {
       if (control.jog || control.toggle) this.keyed.add(control.command)
     }
     if (!sameScene) engine.play()
+    this.hideRays(policyInput)
 
     const state = engine.getState()
-    const contract = described?.contract ?? {}
+    const contract: Record<string, unknown> = { ...(described?.contract ?? {}) }
+    this.actionNames = this.meta?.record?.action_names ?? []
+    // Shown by the side group, where there is one: its joints, its command, and the policy's action.
+    if (policyInput && sideTerm(policyInput)) {
+      contract.obs_order = sideObsOrder(policyInput)
+      this.actionNames = drivenJoints(policyInput)
+    }
     const info: LoadedInfo = {
       scene_key: `${message.build_id}:${project.id}:${sceneEntry.id}`,
       build_id: message.build_id,
@@ -619,11 +701,27 @@ export class SimHost {
     // Whatever the load did to the engine's counters is not an episode ending: start from here.
     const after = engine.getState().mdp
     this.lastMdpEpisode = after.episode
+    // A scene with a reset term of ours reports each episode's start itself, the first one
+    // inside the load. One without has to be told, or its first episode counts no steps.
+    if (this.resetReporting === 'engine') tracker.noteReset([])
     this.lastEpisodeTime = after.time
     this.activitySeen = after.activity.map(activityKey)
     this.status.hide()
     this.transport.emit({ type: 'loaded', ...info })
     this.register()
+  }
+
+  /**
+   * The rays a sensor casts are the task author's own debugging aid: dozens of magenta lines
+   * over the robot. What explains a locomotion policy is its commanded-velocity arrow, which
+   * stays.
+   */
+  private hideRays(policy: PolicyInput | null): void {
+    const debug = policy?.config.debug_vis as { sensors?: Record<string, { kind?: unknown }> } | undefined
+    for (const [name, sensor] of Object.entries(debug?.sensors ?? {})) {
+      // The engine files a drawing under what it draws for: `sensor:`, `reward:` or `command:`.
+      if (sensor?.kind === 'raycast') this.engine?.debugVis.set(`sensor:${name}`, false)
+    }
   }
 
   private async ensureEngine(): Promise<MjswanEngine> {
@@ -671,12 +769,17 @@ export class SimHost {
   private readCommands(policy: PolicyInput | null, state: MjswanEngineState): void {
     this.commandDefaults.clear()
     this.commandLimits.clear()
+    this.gated.clear()
     const commands = policy?.config.commands ?? {}
     for (const descriptor of state.commands) {
       if (descriptor.type !== 'slider' && descriptor.type !== 'checkbox') continue
       const input = commandInput(commands, descriptor.group, descriptor.id.slice(descriptor.group.length + 1))
       this.commandDefaults.set(descriptor.id, input?.default ?? 0)
       this.commandLimits.set(descriptor.id, [descriptor.min ?? -Infinity, descriptor.max ?? Infinity])
+      if (descriptor.enabledWhen) {
+        const gate = `${descriptor.group}:${descriptor.enabledWhen}`
+        this.gated.set(gate, [...(this.gated.get(gate) ?? []), descriptor.id])
+      }
     }
   }
 
@@ -721,9 +824,16 @@ export class SimHost {
     const engine = this.needEngine()
     const values = engine.getState().commandValues
     for (const id of this.commandDefaults.keys()) {
-      const wanted = this.resolveCommand(id, now)
+      let wanted = this.resolveCommand(id, now)
+      // A key held on a slider this switch stands over turns the switch on, for as long as it is held.
+      if ((this.gated.get(id) ?? []).some((slider) => this.isHeld(slider))) wanted = 1
       if (values[id] !== wanted) engine.commands.set(id, wanted)
     }
+  }
+
+  /** Whether a key is down on a command right now. (Its entry in `held` outlives the last key.) */
+  private isHeld(id: string): boolean {
+    return (this.held.get(id)?.size ?? 0) > 0
   }
 
   private push(): void {

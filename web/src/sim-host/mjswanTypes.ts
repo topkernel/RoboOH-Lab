@@ -81,6 +81,8 @@ export interface CommandDescriptor {
   min?: number
   max?: number
   step?: number
+  /** For a slider: the input in its group that has to be on before it counts. */
+  enabledWhen?: string
 }
 
 export type OnFire = 'reset' | 'freeze' | { delay: number } | { freeze: number }
@@ -148,6 +150,8 @@ export interface MjswanEngine {
   getState(): MjswanEngineState
   subscribe(listener: (state: MjswanEngineState) => void): () => void
   readonly commands: { set(id: string, value: number): void; trigger(id: string): void }
+  /** The scene's debug drawings: all of them at once, or one by its id. */
+  readonly debugVis: { setEnabled(on: boolean): void; set(id: string, on: boolean): void }
   readonly camera: { frame(): void; set(view: Record<string, unknown>): void }
 }
 
