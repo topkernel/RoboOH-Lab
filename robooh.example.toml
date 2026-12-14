@@ -22,6 +22,14 @@ name = "lerobot"
 # kind = "uv"
 # project = "/path/to/mjlab"
 
+# mjrl-lab：没有 NVIDIA 显卡的机器上，用处理器训练强化学习。
+# 一个环境，加仓库根目录（scripts/train.py 所在处）；有哪些任务从仓库里读。
+# 任务的回放场景包也在这里构建：mjswan 装进后端自己的一个目录，不改这个环境。
+# [toolchains.mjrl]
+# kind = "conda"
+# name = "jumper"
+# project = "/path/to/jumper"
+
 # mjswan 固定依赖 mujoco==3.11.0，必须与 lerobot 环境分开。
 # [toolchains.mjswan]
 # kind = "conda"
