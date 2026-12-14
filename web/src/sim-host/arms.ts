@@ -71,6 +71,9 @@ export class BodyStateObservation {
       }
     }
     for (const site of this.sites) out.push(...vec3(this.data.site_xpos, 3 * site))
+    // It runs after the joint-state term, which has already noted this step: this is the rest of
+    // what the policy is shown, kept for whoever wants the whole observation.
+    tap.noteLate(out)
     return Float32Array.from(out)
   }
 }

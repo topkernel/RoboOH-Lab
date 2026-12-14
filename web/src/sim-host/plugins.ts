@@ -239,7 +239,15 @@ export class StateTap {
   /** Observation passes since the Sim Host started, counted whether or not a frame was recorded. */
   passes = 0
   latest: TapFrame | null = null
+  /**
+   * What the observation terms after the joint-state one gave at the step of `latest`: the rest
+   * of what the policy was shown, in the order the terms ran. A recorded frame carries only the
+   * joint-state term's part; together the two are the whole observation.
+   */
+  rest: number[] = []
   private seen: Seen | null = null
+  /** Being gathered for the step in progress. */
+  private late: number[] = []
   private readonly listeners = new Set<(frame: TapFrame) => void>()
 
   onFrame(listener: (frame: TapFrame) => void): () => void {
@@ -249,11 +257,22 @@ export class StateTap {
     }
   }
 
+  /**
+   * Called by every observation term that runs after the joint-state one, with what it gave: the
+   * joint-state term runs first at each step, which is when what was gathered belongs to the
+   * step before and is taken.
+   */
+  noteLate(values: readonly number[]): void {
+    this.late.push(...values)
+  }
+
   /** Called by the observation term at every control step, before the policy runs. */
   note(seen: Seen, lastAction: Float32Array, ctrl: Indexable | undefined, nu: number): void {
     this.passes += 1
     const previous = this.seen
     this.seen = seen
+    const rest = this.late
+    this.late = []
     if (!previous || previous.episode !== seen.episode) return // a reset came between: no action followed
     const frame: TapFrame = {
       tick: ++this.tick,
@@ -268,6 +287,7 @@ export class StateTap {
       action: Array.from(lastAction),
     }
     this.latest = frame
+    this.rest = rest
     for (const listener of this.listeners) listener(frame)
   }
 }
