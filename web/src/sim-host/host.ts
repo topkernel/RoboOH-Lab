@@ -322,7 +322,11 @@ export class SimHost {
       episode: () => {
         const mdp = this.needEngine().getState().mdp
         return {
-          number: mdp.episode,
+          // Numbered as the page numbers episodes — the tracker's count, which leaves out the
+          // resets a load makes — with the engine's own count beside it: that one moves the
+          // moment a reset lands, a frame before the tracker is told.
+          number: tracker.current?.episode ?? mdp.episode,
+          serial: mdp.episode,
           steps: tracker.steps(),
           controlDt: this.controlDt,
           lengthS: this.episodeLengthS,

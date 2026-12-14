@@ -62,7 +62,10 @@ export interface ToolContext {
   nextFrame(): Promise<void>
   /** The episode as it stands: its number, how far it has run, how long it may, and how the one before ended. */
   episode(): {
+    /** The episode's number as the page counts them. */
     number: number
+    /** The engine's own count of episodes: it moves the moment a reset lands. */
+    serial: number
     /** Control steps run so far. */
     steps: number
     controlDt: number
@@ -246,8 +249,8 @@ export class AgentTools {
             ended: true,
             terminated_by: previous?.term ?? null,
             native_steps: previous?.steps ?? 0,
-            ...(previous?.episode === episode.number && after.number !== episode.number
-              ? { next_episode_started: after.number }
+            ...(previous?.episode === episode.number && after.serial !== episode.serial
+              ? { next_episode_started: Math.max(after.number, episode.number + 1) }
               : {}),
           }
         : this.state()
@@ -304,7 +307,7 @@ export class AgentTools {
     let arrivals = measure()
     for (;;) {
       const now = this.context.episode()
-      if (now.number !== start.number || now.endedBy !== null) {
+      if (now.serial !== start.serial || now.endedBy !== null) {
         // The episode is over, whether the scene holds it or has already started another. Where
         // it holds the last frame, the hand is measured there, not one frame before the end.
         if (now.endedBy !== null) arrivals = measure()
@@ -485,7 +488,7 @@ export class AgentTools {
     let reason = 'requested_step_budget'
     for (;;) {
       const now = this.context.episode()
-      if (now.number !== start.number || now.endedBy !== null) {
+      if (now.serial !== start.serial || now.endedBy !== null) {
         this.context.pause()
         reason = 'native_end'
         break
