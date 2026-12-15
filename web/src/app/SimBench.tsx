@@ -176,12 +176,12 @@ export function SimBench() {
     if (client.error) picked.current = null
   }, [client.error])
 
-  // The first scene is asked for once the Sim Host says it is ready — once, whatever StrictMode
-  // does with effects in development.
-  const askedOnce = useRef<string | null>(null)
+  // The first scene is asked for once the Sim Host says it is ready — once: a scene whose
+  // loading is already asked for is not asked for again, whatever StrictMode does with effects
+  // in development, and whatever a person chose while the first load was still on its way.
   useEffect(() => {
-    if (!client.ready || !chosen || loaded || askedOnce.current === chosen.scene.id) return
-    askedOnce.current = chosen.scene.id
+    if (!client.ready || !chosen || loaded) return
+    if (client.asked?.build_id === chosen.build.id && client.asked.scene_id === chosen.scene.id) return
     open(chosen)
     // `open` acts on the client and the state setters, neither of which changes.
   }, [client.ready, chosen, loaded])

@@ -70,11 +70,13 @@ function Experiment({ lab, done, facts, busy, names, cannot, log, onDo, onDone, 
 
   useEffect(() => {
     const step = lab.steps[current]
-    // A step done by hand is not the Sim Host's to settle.
-    if (step?.expect && !byHand(step) && met(step.expect, facts, since)) onDone(current, true)
+    // A step done by hand is not the Sim Host's to settle. Nor is one settled while an
+    // instruction still runs: its episode may have ended, but its last calls are not answered
+    // yet, and the next step begins with what has come in only once all of it has.
+    if (step?.expect && !byHand(step) && !busy && met(step.expect, facts, since)) onDone(current, true)
     // `onDone` acts on what this found; it is not what makes this look.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [facts, current, since, lab])
+  }, [facts, current, since, lab, busy])
 
   // The record under a step follows its newest line while the plan runs.
   const record = useRef<HTMLDivElement>(null)

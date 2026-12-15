@@ -29,6 +29,8 @@ export class SimClient {
   lastEnd: EpisodeEnd | null = null
   /** The last thing that went wrong, as the Sim Host said it. */
   error: SimError | null = null
+  /** The scene whose loading was asked for last and not yet answered: `loaded` or a refusal. */
+  asked: { build_id: string; scene_id: string } | null = null
   /** Whether a person has used the keys in the viewport yet. */
   typed = false
   /** How many keys were used, episodes ended and instructions run since the page opened: what
@@ -85,6 +87,7 @@ export class SimClient {
         break
       case 'loaded':
         this.loads += 1
+        this.asked = null
         this.loaded = message
         this.lastEnd = null
         this.error = null
@@ -101,6 +104,7 @@ export class SimClient {
         break
       case 'error':
         this.error = { code: message.code, reason: message.reason, fix: message.fix }
+        this.asked = null
         break
       case 'input':
         this.typed = true
@@ -136,6 +140,7 @@ export class SimClient {
     file?: PolicyFile,
   ): void {
     const policy = scene.policy_id === undefined ? {} : { policy_id: scene.policy_id }
+    this.asked = { build_id: scene.build_id, scene_id: scene.scene_id }
     this.send({
       type: 'load',
       build_id: scene.build_id,
@@ -153,15 +158,19 @@ export class SimClient {
   openBundle(file: File): void {
     void file
       .arrayBuffer()
-      .then((bytes) => this.send({ type: 'load', build_id: '', project_id: null, scene_id: null, bundle_file: { name: file.name, bytes } }))
+      .then((bytes) => {
+        this.asked = null
+        this.send({ type: 'load', build_id: '', project_id: null, scene_id: null, bundle_file: { name: file.name, bytes } })
+      })
   }
 
   /**
    * Resolves once the Sim Host says a scene is loaded — the one asked for — or once it says it
    * cannot; false if it never does. A step of a lesson that opens a scene and then acts in it
-   * waits on this, so that it does not act in the scene that was there before.
+   * waits on this, so that it does not act in the scene that was there before. The wait is long:
+   * a first load on a slow network takes minutes, and the Sim Host is not done until it says so.
    */
-  settled(scene: { build_id: string; scene_id: string }, timeout_ms = 90000): Promise<boolean> {
+  settled(scene: { build_id: string; scene_id: string }, timeout_ms = 300000): Promise<boolean> {
     // Only a "loaded" that comes after the asking says the scene asked for is up. One already
     // there says nothing: the same scene may be asked for again, and is not up until again.
     const asked = this.loads
