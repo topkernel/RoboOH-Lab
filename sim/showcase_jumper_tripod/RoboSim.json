@@ -1,0 +1,761 @@
+{
+  "schema_version": 1,
+  "id": "showcase_jumper_tripod",
+  "name": "跳跳 · 三足步态",
+  "kind": "mjswan",
+  "description": "跳跳的三足步态任务，带着一个真的训练过的策略：在 CPU 上用 PPO 练出来的。",
+  "source": {
+    "kind": "task",
+    "task": "jumper.tripod",
+    "repo": "jumper",
+    "policy": "step-9498.onnx",
+    "built_at": "2026-12-15T01:09:24+00:00",
+    "notes": [
+      "scene.py:66: Entity 'robot' has non-default <option> fields (integrator, timestep) that will not be propagated by MjSpec.attach(). Use MujocoCfg instead.",
+      "scene.py:81: Attach conflict when attaching 'jumper' to 'mjlab scene', policy is 'warning'\ntimestep: parent has 0.002 (default), child has 0.001, keeping parent value\nintegrator: parent has 0 (default), child has 3, keeping parent value"
+    ]
+  },
+  "spec_version": "",
+  "scenes": [
+    {
+      "id": "jumper_tripod",
+      "project_id": "robosim",
+      "name": "跳跳 · 三足步态",
+      "description": "跳跳是一台 22 自由度的螃蟹机器人，策略只驱动其中 20 个关节，两只夹爪不归它管。这个策略是用强化学习（PPO）练出来的：每 0.02 秒看一次自己的姿态、关节、上一拍的动作和速度指令，输出 20 个关节的目标位置。目标位置不直接变成力：舵机的规律——PD 算出的力矩，再按实测的力矩—转速曲线限幅——原样放进了场景包，浏览器按训练时的方式驱动每一个关节，每一拍走 4 个 0.005 秒的物理步。它要做的是跟上速度指令，并且别摔倒；一回合 20 秒，和训练时一样。练到这一步，它站得很稳：一回合 20 秒不摔，没有指令时也不动。但它跟不上速度指令：按住前进，它几乎原地不动。这不是回放的问题，是训练的问题——这个任务是对着 4096 个并行环境调的，而这一次只用了 64 个，也就是没有 NVIDIA 显卡的机器上 CPU 后端跑得动的规模。",
+      "category": "RL 运控",
+      "robot": "跳跳（Jumper）",
+      "source": {
+        "kind": "task",
+        "task": "jumper.tripod",
+        "repo": "jumper",
+        "policy": "step-9498.onnx",
+        "built_at": "2026-12-15T01:09:24+00:00",
+        "notes": [
+          "scene.py:66: Entity 'robot' has non-default <option> fields (integrator, timestep) that will not be propagated by MjSpec.attach(). Use MujocoCfg instead.",
+          "scene.py:81: Attach conflict when attaching 'jumper' to 'mjlab scene', policy is 'warning'\ntimestep: parent has 0.002 (default), child has 0.001, keeping parent value\nintegrator: parent has 0 (default), child has 3, keeping parent value"
+        ]
+      },
+      "license": null,
+      "tutorial": null,
+      "policies": [
+        {
+          "id": "trained",
+          "name": "PPO · 迭代 9498",
+          "summary": "用 PPO（rsl_rl）在 mjrl-lab 里训练出来的速度跟踪策略，跑在 cpu 上。",
+          "contract": {
+            "obs_dim": 411,
+            "act_dim": 20,
+            "control_hz": 50,
+            "observations": [
+              {
+                "name": "base_ang_vel",
+                "size": 3,
+                "func": "mjlab.envs.mdp.observations:builtin_sensor",
+                "doc": "Get observation from a built-in sensor by name.",
+                "params": {
+                  "sensor_name": "robot/imu_ang_vel"
+                }
+              },
+              {
+                "name": "projected_gravity",
+                "size": 3,
+                "func": "mjlab.envs.mdp.observations:projected_gravity"
+              },
+              {
+                "name": "joint_pos",
+                "size": 20,
+                "history_length": 5,
+                "func": "mjlab.envs.mdp.observations:joint_pos_rel",
+                "params": {
+                  "biased": true,
+                  "asset_cfg": {
+                    "entity": "robot",
+                    "joint_names": [
+                      "LF_J0_joint",
+                      "LF_J1_joint",
+                      "LF_J2_joint",
+                      "LF_J3_joint",
+                      "RF_J0_joint",
+                      "RF_J1_joint",
+                      "RF_J2_joint",
+                      "RF_J3_joint",
+                      "LM_J0_joint",
+                      "LM_J1_joint",
+                      "LM_J2_joint",
+                      "RM_J0_joint",
+                      "RM_J1_joint",
+                      "RM_J2_joint",
+                      "LR_J0_joint",
+                      "LR_J1_joint",
+                      "LR_J2_joint",
+                      "RR_J0_joint",
+                      "RR_J1_joint",
+                      "RR_J2_joint"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "joint_vel",
+                "size": 20,
+                "history_length": 5,
+                "func": "mjlab.envs.mdp.observations:joint_vel_rel",
+                "params": {
+                  "asset_cfg": {
+                    "entity": "robot",
+                    "joint_names": [
+                      "LF_J0_joint",
+                      "LF_J1_joint",
+                      "LF_J2_joint",
+                      "LF_J3_joint",
+                      "RF_J0_joint",
+                      "RF_J1_joint",
+                      "RF_J2_joint",
+                      "RF_J3_joint",
+                      "LM_J0_joint",
+                      "LM_J1_joint",
+                      "LM_J2_joint",
+                      "RM_J0_joint",
+                      "RM_J1_joint",
+                      "RM_J2_joint",
+                      "LR_J0_joint",
+                      "LR_J1_joint",
+                      "LR_J2_joint",
+                      "RR_J0_joint",
+                      "RR_J1_joint",
+                      "RR_J2_joint"
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "actions",
+                "size": 20,
+                "history_length": 5,
+                "func": "mjlab.envs.mdp.observations:last_action"
+              },
+              {
+                "name": "command",
+                "size": 3,
+                "func": "mjlab.envs.mdp.observations:generated_commands",
+                "params": {
+                  "command_name": "twist"
+                }
+              },
+              {
+                "name": "actuator_force",
+                "size": 20,
+                "history_length": 5,
+                "func": "tasks.jumper.common.mdp.observations:actuator_force",
+                "doc": "The force each actuator is producing, [num_envs, num_actuators].",
+                "params": {
+                  "asset_cfg": {
+                    "entity": "robot"
+                  }
+                }
+              },
+              {
+                "name": "gait_phase",
+                "size": 2,
+                "func": "tasks.jumper.tripod.mdp.phase:phase_clock",
+                "doc": "The phase clock as an observation: [num_envs, 2] holding (sin, cos), or",
+                "params": {
+                  "freq_hz": 3.125,
+                  "command_name": "twist",
+                  "command_threshold": 0.05
+                }
+              }
+            ],
+            "actions": {
+              "joint_pos": {
+                "type": "joint_position",
+                "use_default_offset": true,
+                "actuators": 20,
+                "scale": [
+                  0.25
+                ]
+              }
+            },
+            "commands": {
+              "twist": {
+                "command_field": "vel_command_b",
+                "resampling_time_range": [
+                  3.0,
+                  8.0
+                ],
+                "rand_ranges": [
+                  [
+                    -0.5,
+                    0.5
+                  ],
+                  [
+                    -0.5,
+                    0.5
+                  ],
+                  [
+                    -0.75,
+                    0.75
+                  ],
+                  [
+                    -3.1415927410125732,
+                    3.1415927410125732
+                  ],
+                  [
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    0.0,
+                    1.0
+                  ]
+                ],
+                "doc": "Base class for command terms."
+              }
+            },
+            "events": [
+              {
+                "name": "reset_base",
+                "mode": "reset",
+                "func": "mjlab.envs.mdp.events:reset_root_state_uniform",
+                "doc": "Reset root state for floating-base or mocap fixed-base entities.",
+                "params": {
+                  "pose_range": "dict",
+                  "velocity_range": "dict"
+                },
+                "rand_ranges": [
+                  [
+                    -0.5,
+                    0.5
+                  ],
+                  [
+                    -0.5,
+                    0.5
+                  ],
+                  [
+                    0.009999999776482582,
+                    0.05000000074505806
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    -3.140000104904175,
+                    3.140000104904175
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ]
+                ]
+              },
+              {
+                "name": "reset_robot_joints",
+                "mode": "reset",
+                "func": "mjlab.envs.mdp.events:reset_joints_by_offset",
+                "params": {
+                  "position_range": [
+                    0.0,
+                    0.0
+                  ],
+                  "velocity_range": [
+                    0.0,
+                    0.0
+                  ],
+                  "asset_cfg": {
+                    "entity": "robot",
+                    "joint_names": [
+                      "LF_J0_joint",
+                      "LF_J1_joint",
+                      "LF_J2_joint",
+                      "LF_J3_joint",
+                      "LF_J4_joint",
+                      "RF_J0_joint",
+                      "RF_J1_joint",
+                      "RF_J2_joint",
+                      "RF_J3_joint",
+                      "RF_J4_joint",
+                      "LM_J0_joint",
+                      "LM_J1_joint",
+                      "LM_J2_joint",
+                      "RM_J0_joint",
+                      "RM_J1_joint",
+                      "RM_J2_joint",
+                      "LR_J0_joint",
+                      "LR_J1_joint",
+                      "LR_J2_joint",
+                      "RR_J0_joint",
+                      "RR_J1_joint",
+                      "RR_J2_joint"
+                    ]
+                  }
+                },
+                "rand_ranges": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ]
+                ]
+              },
+              {
+                "name": "foot_friction",
+                "mode": "startup",
+                "func": "mjlab.envs.mdp.dr.geom:geom_friction",
+                "doc": "Randomize geom friction.",
+                "params": {
+                  "asset_cfg": {
+                    "entity": "robot",
+                    "geom_names": [
+                      "LF_palm_pad_b_link_meshcol",
+                      "RF_palm_pad_b_link_meshcol",
+                      "LM_foot_tip_link_meshcol",
+                      "RM_foot_tip_link_meshcol",
+                      "LR_foot_tip_link_meshcol",
+                      "RR_foot_tip_link_meshcol"
+                    ]
+                  },
+                  "operation": "abs",
+                  "ranges": [
+                    0.5,
+                    1.5
+                  ],
+                  "shared_random": true
+                },
+                "rand_ranges": [
+                  [
+                    0.5,
+                    1.5
+                  ]
+                ]
+              },
+              {
+                "name": "encoder_bias",
+                "mode": "startup",
+                "func": "mjlab.envs.mdp.dr.joint:encoder_bias",
+                "doc": "Randomize encoder bias to simulate joint encoder calibration errors.",
+                "params": {
+                  "asset_cfg": {
+                    "entity": "robot"
+                  },
+                  "bias_range": [
+                    -0.015,
+                    0.015
+                  ]
+                }
+              },
+              {
+                "name": "base_com",
+                "mode": "startup",
+                "func": "mjlab.envs.mdp.dr.body:body_com_offset",
+                "doc": "Randomize body COM offset (body_ipos). Triggers ``set_const``.",
+                "params": {
+                  "asset_cfg": {
+                    "entity": "robot",
+                    "body_names": [
+                      "base_link"
+                    ]
+                  },
+                  "operation": "add",
+                  "ranges": "dict"
+                },
+                "rand_ranges": [
+                  [
+                    -0.02500000037252903,
+                    0.02500000037252903
+                  ],
+                  [
+                    -0.02500000037252903,
+                    0.02500000037252903
+                  ],
+                  [
+                    -0.029999999329447746,
+                    0.029999999329447746
+                  ]
+                ]
+              }
+            ],
+            "terminations": [
+              {
+                "name": "time_out",
+                "func": "mjlab.envs.mdp.terminations:time_out",
+                "doc": "Terminate when the episode length exceeds its maximum."
+              },
+              {
+                "name": "fell_over",
+                "func": "mjlab.envs.mdp.terminations:bad_orientation",
+                "doc": "Terminate when the asset's orientation exceeds the limit angle.",
+                "params": {
+                  "limit_angle": 0.8726646259971648
+                }
+              }
+            ],
+            "actuators": {
+              "ServoCurveActuator_0": {
+                "func": "tasks.jumper.common.actuator:ServoCurveActuator",
+                "doc": "PD torque clipped to the servo's measured torque-speed curve.",
+                "joints": 22
+              }
+            },
+            "episode_length_s": 20.0,
+            "physics": {
+              "timestep": 0.005,
+              "substeps": 4,
+              "integrator": "implicitfast",
+              "solver": "newton",
+              "iterations": 10
+            },
+            "encoder_bias": {
+              "range": [
+                -0.015,
+                0.015
+              ],
+              "joints": 20
+            }
+          },
+          "source": {
+            "kind": "task",
+            "task": "jumper.tripod",
+            "repo": "jumper",
+            "policy": "step-9498.onnx",
+            "built_at": "2026-12-15T01:09:24+00:00",
+            "notes": [
+              "scene.py:66: Entity 'robot' has non-default <option> fields (integrator, timestep) that will not be propagated by MjSpec.attach(). Use MujocoCfg instead.",
+              "scene.py:81: Attach conflict when attaching 'jumper' to 'mjlab scene', policy is 'warning'\ntimestep: parent has 0.002 (default), child has 0.001, keeping parent value\nintegrator: parent has 0 (default), child has 3, keeping parent value"
+            ],
+            "step": 9498,
+            "num_envs": 64,
+            "device": "cpu"
+          },
+          "role": "policy"
+        }
+      ],
+      "default_policy": "trained",
+      "manual_policy": null,
+      "controls": [
+        {
+          "key": "ArrowUp",
+          "label": "前进",
+          "command": "twist:lin_vel_x",
+          "value": 0.5,
+          "jog": null,
+          "toggle": null
+        },
+        {
+          "key": "KeyW",
+          "label": "前进",
+          "command": "twist:lin_vel_x",
+          "value": 0.5,
+          "jog": null,
+          "toggle": null
+        },
+        {
+          "key": "ArrowDown",
+          "label": "后退",
+          "command": "twist:lin_vel_x",
+          "value": -0.5,
+          "jog": null,
+          "toggle": null
+        },
+        {
+          "key": "KeyS",
+          "label": "后退",
+          "command": "twist:lin_vel_x",
+          "value": -0.5,
+          "jog": null,
+          "toggle": null
+        },
+        {
+          "key": "ArrowLeft",
+          "label": "左转",
+          "command": "twist:ang_vel_z",
+          "value": 0.75,
+          "jog": null,
+          "toggle": null
+        },
+        {
+          "key": "KeyA",
+          "label": "左转",
+          "command": "twist:ang_vel_z",
+          "value": 0.75,
+          "jog": null,
+          "toggle": null
+        },
+        {
+          "key": "ArrowRight",
+          "label": "右转",
+          "command": "twist:ang_vel_z",
+          "value": -0.75,
+          "jog": null,
+          "toggle": null
+        },
+        {
+          "key": "KeyD",
+          "label": "右转",
+          "command": "twist:ang_vel_z",
+          "value": -0.75,
+          "jog": null,
+          "toggle": null
+        },
+        {
+          "key": "KeyQ",
+          "label": "向左平移",
+          "command": "twist:lin_vel_y",
+          "value": 0.5,
+          "jog": null,
+          "toggle": null
+        },
+        {
+          "key": "KeyE",
+          "label": "向右平移",
+          "command": "twist:lin_vel_y",
+          "value": -0.5,
+          "jog": null,
+          "toggle": null
+        },
+        {
+          "key": "KeyC",
+          "label": "接管速度指令 / 交还给随机采样",
+          "command": "twist:enabled",
+          "value": 1.0,
+          "jog": null,
+          "toggle": {
+            "values": [
+              1.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "push": null,
+      "demo": null,
+      "reset": {
+        "summary": "每一回合：落点在场中央半米见方内随机、离地 1–5 厘米、朝向随机，关节从默认站姿静止出发。速度指令每 3–8 秒重新抽一次：先抽一个速度（前后 ±0.5 米/秒、平移 ±0.5 米/秒、转向 ±0.75 弧度/秒），有三成机会改成「朝抽到的朝向转」，另有两成机会改成「站着不动」。",
+        "note": "足底摩擦 0.5–1.5、编码器偏置 ±0.015 弧度、重心偏移（前后、左右 ±2.5 厘米，上下 ±3 厘米），训练时每台机器人各抽一次；回放用的那一次抽的值写在场景包里，回合之间不变。训练时还会隔一阵推机器人一把，回放时不推——任务的 play 配置本来就这样。"
+      },
+      "terminations": {
+        "time_out": "时间到",
+        "fell_over": "摔倒（身体倾斜超过 50°）"
+      },
+      "rua": null,
+      "simplifications": [],
+      "collectible": false,
+      "evaluable": true,
+      "control_hz": 50.0,
+      "record": null,
+      "classification": {
+        "lessons": [],
+        "paradigms": [
+          "rl"
+        ],
+        "body": {
+          "id": "jumper",
+          "name": "跳跳（Jumper）"
+        }
+      }
+    }
+  ]
+}

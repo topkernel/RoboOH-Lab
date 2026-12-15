@@ -1,0 +1,296 @@
+{
+ "format": 11,
+ "version": "0.14.0",
+ "projects": [
+  {
+   "id": "robosim",
+   "name": "RoboSim",
+   "default": true,
+   "scenes": [
+    {
+     "id": "arm101_pick",
+     "name": "机械臂抓取",
+     "scene": "scene.mjz",
+     "control_dt": 0.02,
+     "camera": {
+      "lookat": [
+       0.13,
+       0.0,
+       -0.17
+      ],
+      "distance": 0.95,
+      "elevation": -22.0,
+      "azimuth": 90.0,
+      "origin_type": "WORLD"
+     },
+     "mdps": [
+      {
+       "id": "mdp_pick",
+       "observations": {
+        "actor": [
+         {
+          "name": "RoboSim_joint_state",
+          "joints": [
+           "shoulder_pan",
+           "shoulder_lift",
+           "elbow_flex",
+           "wrist_flex",
+           "wrist_roll",
+           "gripper"
+          ]
+         },
+         {
+          "name": "RoboSim_body_state",
+          "bodies": [
+           "cube"
+          ],
+          "sites": [
+           "goal"
+          ]
+         }
+        ]
+       },
+       "actions": {
+        "arm": {
+         "type": "joint_position_command",
+         "command_name": "arm",
+         "actuator_names": [
+          "shoulder_pan",
+          "shoulder_lift",
+          "elbow_flex",
+          "wrist_flex",
+          "wrist_roll"
+         ]
+        },
+        "gripper": {
+         "type": "joint_position_command",
+         "command_name": "grip",
+         "actuator_names": [
+          "gripper"
+         ],
+         "scale": 1.9198621771937625,
+         "offset": -0.17453297762778586
+        }
+       },
+       "commands": {
+        "arm": {
+         "name": "RoboSim_ik",
+         "site": "pinch",
+         "joints": [
+          "shoulder_pan",
+          "shoulder_lift",
+          "elbow_flex",
+          "wrist_flex",
+          "wrist_roll"
+         ],
+         "gripper_joint": "gripper",
+         "base": "base",
+         "home": [
+          0.22,
+          0.0,
+          -0.16,
+          60.0
+         ],
+         "speed": 0.15,
+         "grasp": {
+          "cube": {
+           "point": [
+            0.0,
+            0.0,
+            0.0
+           ],
+           "radius": 0.038,
+           "kind": "weld"
+          }
+         },
+         "ui": {
+          "inputs": [
+           {
+            "type": "slider",
+            "name": "x",
+            "label": "前后",
+            "min": 0.08,
+            "max": 0.34,
+            "step": 0.005,
+            "default": 0.22
+           },
+           {
+            "type": "slider",
+            "name": "y",
+            "label": "左右",
+            "min": -0.2,
+            "max": 0.2,
+            "step": 0.005,
+            "default": 0.0
+           },
+           {
+            "type": "slider",
+            "name": "z",
+            "label": "高度",
+            "min": -0.276,
+            "max": -0.04,
+            "step": 0.005,
+            "default": -0.16
+           },
+           {
+            "type": "slider",
+            "name": "pitch",
+            "label": "俯仰角",
+            "min": 0.0,
+            "max": 90.0,
+            "step": 1,
+            "default": 60.0
+           }
+          ]
+         }
+        },
+        "grip": {
+         "name": "UiCommand",
+         "ui": {
+          "inputs": [
+           {
+            "type": "slider",
+            "name": "opening",
+            "label": "夹爪开合",
+            "min": 0,
+            "max": 1,
+            "step": 0.05,
+            "default": 0.6
+           }
+          ]
+         }
+        }
+       },
+       "terminations": {
+        "placed": {
+         "name": "RoboSim_at_site",
+         "params": {
+          "body": "cube",
+          "site": "goal",
+          "radius": 0.05,
+          "release_joint": "gripper",
+          "release_above": 0.9
+         }
+        },
+        "time_out": {
+         "native": "time_out",
+         "time_out": true,
+         "episode_length_s": 45
+        }
+       },
+       "events": [
+        {
+         "name": "RoboSim_reset_joints",
+         "params": {
+          "position": {
+           "shoulder_pan": [
+            -0.00131,
+            -0.00131
+           ],
+           "shoulder_lift": [
+            -0.71106,
+            -0.71106
+           ],
+           "elbow_flex": [
+            1.27317,
+            1.27317
+           ],
+           "wrist_flex": [
+            -1.60657,
+            -1.60657
+           ],
+           "wrist_roll": [
+            0.04376,
+            0.04376
+           ],
+           "gripper": [
+            0.9773843286884717,
+            0.9773843286884717
+           ]
+          },
+          "velocity": {
+           "shoulder_pan": 0.0,
+           "shoulder_lift": 0.0,
+           "elbow_flex": 0.0,
+           "wrist_flex": 0.0,
+           "wrist_roll": 0.0,
+           "gripper": 0.0
+          }
+         }
+        },
+        {
+         "name": "RoboSim_reset_free",
+         "params": {
+          "cube": {
+           "pos": [
+            0.2,
+            -0.05,
+            -0.2595
+           ],
+           "xy": [
+            [
+             -0.03,
+             0.03
+            ],
+            [
+             -0.04,
+             0.04
+            ]
+           ],
+           "yaw_deg": [
+            -180,
+            180
+           ]
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "policies": [
+      {
+       "id": "teleop",
+       "name": "遥操作 / 脚本",
+       "default": true,
+       "mdp": "mdp_pick",
+       "onnx": "policy/teleop.onnx",
+       "policy_joint_names": [
+        "shoulder_pan",
+        "shoulder_lift",
+        "elbow_flex",
+        "wrist_flex",
+        "wrist_roll",
+        "gripper"
+       ],
+       "policy_num_actions": 6,
+       "default_joint_pos": [
+        -0.00131,
+        -0.71106,
+        1.27317,
+        -1.60657,
+        0.04376,
+        0.9773843286884717
+       ],
+       "in_keys": [
+        "actor"
+       ],
+       "out_keys": [
+        "action"
+       ]
+      }
+     ],
+     "term_defaults": {
+      "terminations": {
+       "placed": {
+        "on_fire": "freeze"
+       },
+       "time_out": {
+        "on_fire": "freeze"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

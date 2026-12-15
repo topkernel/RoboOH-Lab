@@ -1,0 +1,508 @@
+{
+ "format": 11,
+ "version": "0.14.0",
+ "projects": [
+  {
+   "id": "robosim",
+   "name": "RoboSim",
+   "default": true,
+   "scenes": [
+    {
+     "id": "arm101_fold",
+     "name": "双臂叠毛巾",
+     "scene": "scene.mjz",
+     "control_dt": 0.02,
+     "camera": {
+      "lookat": [
+       0.0,
+       0.0,
+       -0.19
+      ],
+      "distance": 1.2,
+      "elevation": -26.0,
+      "azimuth": 90.0,
+      "origin_type": "WORLD"
+     },
+     "mdps": [
+      {
+       "id": "mdp_fold",
+       "observations": {
+        "actor": [
+         {
+          "name": "RoboSim_joint_state",
+          "joints": [
+           "left_shoulder_pan",
+           "left_shoulder_lift",
+           "left_elbow_flex",
+           "left_wrist_flex",
+           "left_wrist_roll",
+           "left_gripper",
+           "right_shoulder_pan",
+           "right_shoulder_lift",
+           "right_elbow_flex",
+           "right_wrist_flex",
+           "right_wrist_roll",
+           "right_gripper"
+          ],
+          "joint_vel": false
+         },
+         {
+          "name": "RoboSim_joint_state",
+          "joints": [
+           "fold_1",
+           "fold_2"
+          ],
+          "joint_vel": false,
+          "tap": false
+         },
+         {
+          "name": "RoboSim_body_state",
+          "bodies": [
+           "towel_1"
+          ],
+          "pos": "xy",
+          "yaw": true
+         }
+        ]
+       },
+       "actions": {
+        "left_arm": {
+         "type": "joint_position_command",
+         "command_name": "left_arm",
+         "actuator_names": [
+          "left_shoulder_pan",
+          "left_shoulder_lift",
+          "left_elbow_flex",
+          "left_wrist_flex",
+          "left_wrist_roll"
+         ]
+        },
+        "left_gripper": {
+         "type": "joint_position_command",
+         "command_name": "left_grip",
+         "actuator_names": [
+          "left_gripper"
+         ],
+         "scale": 1.9198621771937625,
+         "offset": -0.17453297762778586
+        },
+        "right_arm": {
+         "type": "joint_position_command",
+         "command_name": "right_arm",
+         "actuator_names": [
+          "right_shoulder_pan",
+          "right_shoulder_lift",
+          "right_elbow_flex",
+          "right_wrist_flex",
+          "right_wrist_roll"
+         ]
+        },
+        "right_gripper": {
+         "type": "joint_position_command",
+         "command_name": "right_grip",
+         "actuator_names": [
+          "right_gripper"
+         ],
+         "scale": 1.9198621771937625,
+         "offset": -0.17453297762778586
+        }
+       },
+       "commands": {
+        "left_arm": {
+         "name": "RoboSim_ik",
+         "site": "left_pinch",
+         "joints": [
+          "left_shoulder_pan",
+          "left_shoulder_lift",
+          "left_elbow_flex",
+          "left_wrist_flex",
+          "left_wrist_roll"
+         ],
+         "gripper_joint": "left_gripper",
+         "base": "left_base",
+         "home": [
+          0.22,
+          0.0,
+          -0.16,
+          60.0
+         ],
+         "speed": 0.15,
+         "grasp": {
+          "towel_1": {
+           "point": [
+            0.014,
+            0.0,
+            0.0
+           ],
+           "radius": 0.03,
+           "kind": "connect"
+          },
+          "towel_2": {
+           "point": [
+            0.04,
+            0.0,
+            0.0
+           ],
+           "radius": 0.03,
+           "kind": "connect"
+          },
+          "towel_3": {
+           "point": [
+            0.066,
+            0.0,
+            0.0
+           ],
+           "radius": 0.03,
+           "kind": "connect"
+          }
+         },
+         "ui": {
+          "inputs": [
+           {
+            "type": "slider",
+            "name": "x",
+            "label": "前后",
+            "min": 0.08,
+            "max": 0.34,
+            "step": 0.005,
+            "default": 0.22
+           },
+           {
+            "type": "slider",
+            "name": "y",
+            "label": "左右",
+            "min": -0.2,
+            "max": 0.2,
+            "step": 0.005,
+            "default": 0.0
+           },
+           {
+            "type": "slider",
+            "name": "z",
+            "label": "高度",
+            "min": -0.276,
+            "max": -0.04,
+            "step": 0.005,
+            "default": -0.16
+           },
+           {
+            "type": "slider",
+            "name": "pitch",
+            "label": "俯仰角",
+            "min": 0.0,
+            "max": 90.0,
+            "step": 1,
+            "default": 60.0
+           }
+          ]
+         }
+        },
+        "left_grip": {
+         "name": "UiCommand",
+         "ui": {
+          "inputs": [
+           {
+            "type": "slider",
+            "name": "opening",
+            "label": "夹爪开合",
+            "min": 0,
+            "max": 1,
+            "step": 0.05,
+            "default": 0.6
+           }
+          ]
+         }
+        },
+        "right_arm": {
+         "name": "RoboSim_ik",
+         "site": "right_pinch",
+         "joints": [
+          "right_shoulder_pan",
+          "right_shoulder_lift",
+          "right_elbow_flex",
+          "right_wrist_flex",
+          "right_wrist_roll"
+         ],
+         "gripper_joint": "right_gripper",
+         "base": "right_base",
+         "home": [
+          0.22,
+          0.0,
+          -0.16,
+          60.0
+         ],
+         "speed": 0.15,
+         "grasp": {
+          "towel_1": {
+           "point": [
+            0.014,
+            0.0,
+            0.0
+           ],
+           "radius": 0.03,
+           "kind": "connect"
+          },
+          "towel_2": {
+           "point": [
+            0.04,
+            0.0,
+            0.0
+           ],
+           "radius": 0.03,
+           "kind": "connect"
+          },
+          "towel_3": {
+           "point": [
+            0.066,
+            0.0,
+            0.0
+           ],
+           "radius": 0.03,
+           "kind": "connect"
+          }
+         },
+         "ui": {
+          "inputs": [
+           {
+            "type": "slider",
+            "name": "x",
+            "label": "前后",
+            "min": 0.08,
+            "max": 0.34,
+            "step": 0.005,
+            "default": 0.22
+           },
+           {
+            "type": "slider",
+            "name": "y",
+            "label": "左右",
+            "min": -0.2,
+            "max": 0.2,
+            "step": 0.005,
+            "default": 0.0
+           },
+           {
+            "type": "slider",
+            "name": "z",
+            "label": "高度",
+            "min": -0.276,
+            "max": -0.04,
+            "step": 0.005,
+            "default": -0.16
+           },
+           {
+            "type": "slider",
+            "name": "pitch",
+            "label": "俯仰角",
+            "min": 0.0,
+            "max": 90.0,
+            "step": 1,
+            "default": 60.0
+           }
+          ]
+         }
+        },
+        "right_grip": {
+         "name": "UiCommand",
+         "ui": {
+          "inputs": [
+           {
+            "type": "slider",
+            "name": "opening",
+            "label": "夹爪开合",
+            "min": 0,
+            "max": 1,
+            "step": 0.05,
+            "default": 0.6
+           }
+          ]
+         }
+        }
+       },
+       "terminations": {
+        "folded": {
+         "name": "RoboSim_joint_window",
+         "params": {
+          "joints": [
+           "fold_1",
+           "fold_2"
+          ],
+          "min": -3.6,
+          "max": -2.7,
+          "release_joint": "left_gripper",
+          "release_above": 0.9
+         }
+        },
+        "time_out": {
+         "native": "time_out",
+         "time_out": true,
+         "episode_length_s": 75
+        }
+       },
+       "events": [
+        {
+         "name": "RoboSim_reset_joints",
+         "params": {
+          "position": {
+           "left_shoulder_pan": [
+            -0.00131,
+            -0.00131
+           ],
+           "left_shoulder_lift": [
+            -0.71106,
+            -0.71106
+           ],
+           "left_elbow_flex": [
+            1.27317,
+            1.27317
+           ],
+           "left_wrist_flex": [
+            -1.60657,
+            -1.60657
+           ],
+           "left_wrist_roll": [
+            0.04376,
+            0.04376
+           ],
+           "left_gripper": [
+            0.9773843286884717,
+            0.9773843286884717
+           ]
+          },
+          "velocity": {
+           "left_shoulder_pan": 0.0,
+           "left_shoulder_lift": 0.0,
+           "left_elbow_flex": 0.0,
+           "left_wrist_flex": 0.0,
+           "left_wrist_roll": 0.0,
+           "left_gripper": 0.0
+          }
+         }
+        },
+        {
+         "name": "RoboSim_reset_joints",
+         "params": {
+          "position": {
+           "right_shoulder_pan": [
+            -0.00131,
+            -0.00131
+           ],
+           "right_shoulder_lift": [
+            -0.71106,
+            -0.71106
+           ],
+           "right_elbow_flex": [
+            1.27317,
+            1.27317
+           ],
+           "right_wrist_flex": [
+            -1.60657,
+            -1.60657
+           ],
+           "right_wrist_roll": [
+            0.04376,
+            0.04376
+           ],
+           "right_gripper": [
+            0.9773843286884717,
+            0.9773843286884717
+           ]
+          },
+          "velocity": {
+           "right_shoulder_pan": 0.0,
+           "right_shoulder_lift": 0.0,
+           "right_elbow_flex": 0.0,
+           "right_wrist_flex": 0.0,
+           "right_wrist_roll": 0.0,
+           "right_gripper": 0.0
+          }
+         }
+        },
+        {
+         "name": "RoboSim_reset_free",
+         "params": {
+          "towel": {
+           "pos": [
+            -0.12,
+            0.0,
+            -0.275
+           ],
+           "xy": [
+            [
+             -0.01,
+             0.01
+            ],
+            [
+             -0.01,
+             0.01
+            ]
+           ],
+           "yaw_deg": [
+            -6,
+            6
+           ]
+          }
+         }
+        }
+       ]
+      }
+     ],
+     "policies": [
+      {
+       "id": "teleop",
+       "name": "遥操作 / 脚本",
+       "default": true,
+       "mdp": "mdp_fold",
+       "onnx": "policy/teleop.onnx",
+       "policy_joint_names": [
+        "left_shoulder_pan",
+        "left_shoulder_lift",
+        "left_elbow_flex",
+        "left_wrist_flex",
+        "left_wrist_roll",
+        "left_gripper",
+        "right_shoulder_pan",
+        "right_shoulder_lift",
+        "right_elbow_flex",
+        "right_wrist_flex",
+        "right_wrist_roll",
+        "right_gripper"
+       ],
+       "policy_num_actions": 12,
+       "default_joint_pos": [
+        -0.00131,
+        -0.71106,
+        1.27317,
+        -1.60657,
+        0.04376,
+        0.9773843286884717,
+        -0.00131,
+        -0.71106,
+        1.27317,
+        -1.60657,
+        0.04376,
+        0.9773843286884717
+       ],
+       "in_keys": [
+        "actor"
+       ],
+       "out_keys": [
+        "action"
+       ]
+      }
+     ],
+     "term_defaults": {
+      "terminations": {
+       "folded": {
+        "on_fire": "freeze"
+       },
+       "time_out": {
+        "on_fire": "freeze"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

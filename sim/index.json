@@ -1,0 +1,8 @@
+{
+  "builds": [
+    "builtin_cartpole",
+    "builtin_arm101_fold",
+    "builtin_arm101_pick",
+    "showcase_jumper_tripod"
+  ]
+}

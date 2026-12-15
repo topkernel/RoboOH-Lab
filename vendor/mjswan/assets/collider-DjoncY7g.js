@@ -1,0 +1,1 @@
+import{t as e}from"./gltf-77-1_O8e.js";async function t(t,n){let r=(await e(t)).scene;return r.traverse(e=>{e.visible=!1}),n.add(r),r}function n(e,t){t.remove(e),e.traverse(e=>{let t=e;t.geometry?.dispose(),Array.isArray(t.material)?t.material.forEach(e=>e.dispose()):t.material?.dispose()})}export{n as disposeCollider,t as loadCollider};

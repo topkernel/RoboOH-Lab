@@ -1,0 +1,216 @@
+{
+  "schema_version": 1,
+  "id": "builtin_cartpole",
+  "name": "倒立摆（内置示例）",
+  "kind": "builtin",
+  "description": "小车在短轨道上滑行，车顶铰接一根杆。平衡控制器不断推小车来接住倒下的杆。",
+  "source": {
+    "kind": "builtin",
+    "repo": "RoboSim",
+    "path": "assets/scenes/cartpole/scene.xml"
+  },
+  "spec_version": "10",
+  "scenes": [
+    {
+      "id": "cartpole",
+      "project_id": "robosim",
+      "name": "倒立摆",
+      "description": "一根杆立在小车上，随时会倒。策略读取杆的角度和角速度，决定往哪个方向、用多大力推小车，把杆接住。关掉它，不到一秒杆就倒。",
+      "category": "入门",
+      "robot": "小车 + 单节杆",
+      "source": {},
+      "license": "MIT",
+      "tutorial": null,
+      "policies": [
+        {
+          "id": "balance",
+          "name": "平衡控制器",
+          "summary": "线性状态反馈：力 ∝ K·[位置 − 目标, 角度, 速度, 角速度]",
+          "contract": {
+            "obs_dim": 6,
+            "act_dim": 1,
+            "control_hz": 50,
+            "obs_order": [
+              "小车位置",
+              "杆角度",
+              "小车速度",
+              "杆角速度",
+              "外力指令",
+              "目标位置"
+            ],
+            "action": "作用在小车上的水平力（±10 N）"
+          },
+          "source": {
+            "kind": "builtin",
+            "method": "LQR：用 MuJoCo 物理线性化后求解",
+            "license": "MIT"
+          },
+          "role": "policy"
+        },
+        {
+          "id": "manual",
+          "name": "手动（不平衡）",
+          "summary": "不纠正倾倒：只朝你要它去的地方用力，再把你给的力原样加上，杆倒了也不管",
+          "contract": {
+            "obs_dim": 6,
+            "act_dim": 1,
+            "control_hz": 50,
+            "obs_order": [
+              "小车位置",
+              "杆角度",
+              "小车速度",
+              "杆角速度",
+              "外力指令",
+              "目标位置"
+            ],
+            "action": "作用在小车上的水平力（±10 N）"
+          },
+          "source": {
+            "kind": "builtin",
+            "method": "恒等传递",
+            "license": "MIT"
+          },
+          "role": "manual"
+        },
+        {
+          "id": "none",
+          "name": "关闭策略",
+          "summary": "不施加任何控制力，只有物理在起作用",
+          "contract": {
+            "obs_dim": 6,
+            "act_dim": 1,
+            "control_hz": 50,
+            "obs_order": [
+              "小车位置",
+              "杆角度",
+              "小车速度",
+              "杆角速度",
+              "外力指令",
+              "目标位置"
+            ],
+            "action": "作用在小车上的水平力（±10 N）"
+          },
+          "source": {
+            "kind": "builtin",
+            "method": "零输出",
+            "license": "MIT"
+          },
+          "role": "none"
+        }
+      ],
+      "default_policy": "balance",
+      "manual_policy": "manual",
+      "controls": [
+        {
+          "key": "ArrowLeft",
+          "label": "向左走",
+          "command": "drive:target",
+          "value": 1.0,
+          "jog": {
+            "rate": -1.2
+          },
+          "toggle": null
+        },
+        {
+          "key": "KeyA",
+          "label": "向左走",
+          "command": "drive:target",
+          "value": 1.0,
+          "jog": {
+            "rate": -1.2
+          },
+          "toggle": null
+        },
+        {
+          "key": "ArrowRight",
+          "label": "向右走",
+          "command": "drive:target",
+          "value": 1.0,
+          "jog": {
+            "rate": 1.2
+          },
+          "toggle": null
+        },
+        {
+          "key": "KeyD",
+          "label": "向右走",
+          "command": "drive:target",
+          "value": 1.0,
+          "jog": {
+            "rate": 1.2
+          },
+          "toggle": null
+        }
+      ],
+      "push": {
+        "command": "drive:push",
+        "value": 1.0,
+        "hold_s": 0.15,
+        "label": "推一下",
+        "direction": "alternate"
+      },
+      "demo": {
+        "interval_s": 4.0,
+        "command": "drive:target",
+        "values": [
+          -0.6,
+          0.6
+        ]
+      },
+      "reset": {
+        "summary": "每回合开始时，杆随机向一侧倾斜 3°–11°，小车带一点随机初速"
+      },
+      "terminations": {
+        "fallen": "杆子倾倒"
+      },
+      "rua": {
+        "summary": "小车只能在轨道上沿 x 方向移动，±1.1 米以内",
+        "arms": {
+          "cart": {
+            "joint": "slider",
+            "axes": [
+              "x"
+            ],
+            "range": [
+              -1.1,
+              1.1
+            ],
+            "command": "drive:target"
+          }
+        }
+      },
+      "simplifications": [],
+      "collectible": true,
+      "evaluable": true,
+      "control_hz": 50.0,
+      "record": {
+        "fps": 50,
+        "obs_names": [
+          "cart_pos",
+          "pole_angle",
+          "cart_vel",
+          "pole_vel"
+        ],
+        "action_names": [
+          "push_cmd",
+          "target_cmd"
+        ],
+        "action_source": "policy",
+        "command_group": "drive",
+        "default_task": "用左右方向键推小车，尽量让杆保持竖直"
+      },
+      "classification": {
+        "lessons": [
+          1
+        ],
+        "paradigms": [
+          "rule"
+        ],
+        "body": {
+          "id": "cartpole",
+          "name": "小车 + 单节杆"
+        }
+      }
+    }
+  ]
+}
