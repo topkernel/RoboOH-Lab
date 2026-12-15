@@ -14,7 +14,7 @@ import { CommandPanel, describeResult, type Entry } from './CommandPanel'
 import { CourseTree } from './CourseTree'
 import { keyOf, type Bench, type SceneRef, type TreeSelection } from './course'
 import { DetailPanel, FlowPanel, KeysPanel, type DockTab } from './Dock'
-import { Branch, Eye, File, FileUp, Keyboard, Maximize, Monitor, Next, PanelLeft, Pause, Play, Push, Reset, Sparkles } from './icons'
+import { Branch, Eye, File, FileUp, Keyboard, Maximize, Monitor, Next, PanelLeft, Pause, Play, Push, Reset, Sparkles, Stack } from './icons'
 import { presets } from './presets'
 import { SimClient } from './simClient'
 
@@ -72,6 +72,7 @@ export function SimBench() {
   const [own, setOwn] = useState<{ slot: string | null; file: PolicyFile } | null>(null)
   const picked = useRef<PolicyFile | null>(null)
   const ownInput = useRef<HTMLInputElement>(null)
+  const bundleInput = useRef<HTMLInputElement>(null)
   const stage = useRef<HTMLElement>(null)
 
   useEffect(() => {
@@ -119,6 +120,20 @@ export function SimBench() {
     picked.current = null
     client.load({ build_id: ref.build.id, project_id: ref.scene.project_id, scene_id: ref.scene.id })
   }
+
+  // A bundle opened from a person's own files is in no list of scenes. The Sim Host sends the
+  // bundle's own account of itself, and that stands in for the list's entry, so that the title
+  // bar, the keys and the panels know what is in the viewport.
+  useEffect(() => {
+    const account = loaded?.bundle
+    if (!loaded || !account) return
+    if (chosen && keyOf({ kind: 'scene', ref: chosen }) === `scene:${loaded.build_id}:${loaded.scene_id}`) return
+    const scene = account.scenes.find((own) => own.id === loaded.scene_id && own.project_id === loaded.project_id)
+    if (scene) {
+      setChosen({ build: { id: loaded.build_id, name: account.name, description: account.description, scenes: account.scenes }, scene })
+    }
+    // Only what the Sim Host said makes this act; `chosen` is read, not depended on.
+  }, [loaded])
 
   // The file just picked is the Sim Host's to judge: kept once it is running, forgotten when
   // it is refused.
@@ -290,6 +305,11 @@ export function SimBench() {
         <div className="topbar-title">
           <i className={`dot ${held ? 'is-held' : running ? 'is-on' : 'is-off'}`} aria-hidden="true" />
           {scene?.name ?? '未加载场景'}
+          {loaded?.local && (
+            <span className="tag is-local" title="这个场景包来自你打开的 zip，只在这个页面里有效；左侧的树里没有它。要留下它：提交到站点的 sim/ 目录。">
+              本地场景包
+            </span>
+          )}
           {!!loaded?.edits.length && (
             <span
               className="tag is-edited"
@@ -345,6 +365,29 @@ export function SimBench() {
           )}
           <button type="button" className={`btn-toggle${internals ? ' is-on' : ''}`} aria-pressed={internals} onClick={toggleInternals}>
             看内部
+          </button>
+          <input
+            ref={bundleInput}
+            type="file"
+            accept=".zip,application/zip"
+            hidden
+            aria-label="要打开的场景包"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              // Cleared, so that picking the same file again asks again.
+              event.target.value = ''
+              if (file) client.openBundle(file)
+            }}
+          />
+          <button
+            type="button"
+            className={`btn-icon${loaded?.local ? ' is-on' : ''}`}
+            title="打开本地场景包：在这里用「看内部 → 场景文件 → 另存为场景包」存出来的 zip，或者把一个场景包目录压成的 zip。它只在这个页面里有效，刷新之后要重新打开；左侧的树里没有它。"
+            aria-label="打开本地场景包"
+            aria-pressed={loaded?.local ? true : undefined}
+            onClick={() => bundleInput.current?.click()}
+          >
+            <Stack />
           </button>
           {policy.length > 0 && (
             <>

@@ -100,13 +100,39 @@ if (alone) {
     input.value = ''
     if (file) void putOwn(file)
   })
-  viewport.append(input, button)
+
+  // A bundle from a person's own files: one saved from the page, or come from elsewhere. It is
+  // kept for as long as the page lives; a refusal is said over the viewport.
+  const bundle = document.createElement('button')
+  const bundleInput = document.createElement('input')
+  bundle.type = 'button'
+  bundle.className = 'RoboSim-own-policy'
+  bundle.textContent = '打开场景包'
+  bundle.title = '打开一个场景包（zip）：在这里用「另存为场景包」存出来的，或者把一个场景包目录压成的。它只在这个页面里有效，刷新之后要重新打开。'
+  bundleInput.type = 'file'
+  bundleInput.accept = '.zip,application/zip'
+  bundleInput.hidden = true
+  bundleInput.setAttribute('aria-label', '要打开的场景包')
+  bundle.addEventListener('click', () => bundleInput.click())
+  bundleInput.addEventListener('change', () => {
+    const file = bundleInput.files?.[0]
+    bundleInput.value = ''
+    // What went wrong is said over the viewport by the message's own answer.
+    if (file) host.openBundle(file).catch(() => undefined)
+  })
+  const tools = document.createElement('div')
+  tools.className = 'RoboSim-own-tools'
+  tools.append(bundle, bundleInput, input, button)
+  viewport.append(tools)
 
   // With no page around it, what becomes of a file is said over the viewport: a person's own
   // model, or a description file they changed.
-  const refused = new Set(['not_onnx', 'policy_mismatch', 'no_policy_slot', 'own_policy_failed', 'bad_edit', 'edits_unkept'])
+  const refused = new Set(['not_onnx', 'policy_mismatch', 'no_policy_slot', 'own_policy_failed', 'bad_edit', 'edits_unkept', 'bad_bundle', 'no_bundle'])
   react = (message) => {
     if (message.type === 'loaded') button.hidden = !host.sceneMeta?.policies.length
+    if (message.type === 'loaded' && message.local) {
+      host.notice(`正在跑你打开的场景包「${message.build_id}」：它只在这个页面里有效，刷新之后要重新打开。`)
+    }
     if (message.type === 'loaded' && message.policy_file) {
       const { name, replaces } = message.policy_file
       host.notice(`正在跑你的模型「${name}」${replaces ? `，放在「${replaces}」的位置上` : ''}。`)

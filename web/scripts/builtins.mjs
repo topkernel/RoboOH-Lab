@@ -42,8 +42,17 @@ const builds = run.stdout.trim().split('\n').at(-1)
 rmSync(target, { recursive: true, force: true })
 // Only whole bundles: beside them the registry keeps the script of a build in progress (`*.build`).
 const complete = readdirSync(builds).filter((name) => existsSync(join(builds, name, 'RoboSim.json')))
+/** Every file under a directory, by its path from it. */
+const filesUnder = (dir, at = '') =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? filesUnder(join(dir, entry.name), `${at}${entry.name}/`) : [`${at}${entry.name}`],
+  )
 for (const name of complete) {
   cpSync(join(builds, name), join(target, name), { recursive: true })
+  // The list of its files, by which the page can pack the whole bundle to be saved: nothing
+  // lists a directory over HTTP. The list is a file of the bundle, and names itself.
+  const files = [...filesUnder(join(target, name)), 'files.json'].sort()
+  writeFileSync(join(target, name, 'files.json'), `${JSON.stringify({ files }, null, 2)}\n`)
 }
 // One small index, so that the bench page can list the scenes with no backend behind it.
 // The introduction's scene comes first; the rest follow by name.

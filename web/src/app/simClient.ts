@@ -131,6 +131,16 @@ export class SimClient {
     })
   }
 
+  /**
+   * Opens a bundle from a person's own files and loads its first scene, on its own policy. The
+   * Sim Host keeps the bundle for as long as its page lives, under the name its zip gives it.
+   */
+  openBundle(file: File): void {
+    void file
+      .arrayBuffer()
+      .then((bytes) => this.send({ type: 'load', build_id: '', project_id: null, scene_id: null, bundle_file: { name: file.name, bytes } }))
+  }
+
   /** Runs one of an agent's tools, and answers with what the Sim Host said of it. */
   call(name: string, args: Record<string, unknown> = {}, timeout_s = 30): Promise<ToolResult> {
     const call_id = `bench-${++this.serial}`

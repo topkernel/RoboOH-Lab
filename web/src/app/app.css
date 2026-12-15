@@ -259,6 +259,13 @@ kbd {
   font-weight: 600;
 }
 
+.tag.is-local {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 button.tag.is-link {
   border-color: transparent;
   background: var(--accent-soft);

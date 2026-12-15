@@ -12,6 +12,8 @@
  *   - the Sim Host: everything else, mirrored to both so each side can show it
  */
 
+import type { SceneMeta } from './scene'
+
 /** What a Sim Host can do *for the scene it has loaded*. The UI trusts only this list. */
 export type SimFeature =
   | 'keyboard' // the scene declares key → command bindings
@@ -50,6 +52,20 @@ export interface PolicyFile {
   /** The file's name, as the page shows it. */
   name: string
   bytes: ArrayBuffer
+}
+
+/** A scene bundle as the file a person picked it as: a zip of its folder, unpacked by the Sim Host. */
+export interface BundleFile {
+  /** The file's name. It names the bundle where the zip has no folder of its own around everything. */
+  name: string
+  bytes: ArrayBuffer
+}
+
+/** A bundle's own account of itself — its `RoboSim.json` — as the scene in the viewport runs on it. */
+export interface BundleAccount {
+  name: string
+  description: string
+  scenes: SceneMeta[]
 }
 
 /** What a person's own model declares of itself, as a panel shows it. */
@@ -121,6 +137,13 @@ export interface LoadedInfo {
   reset_summary: string | null
   /** The description files the scene runs on that a person changed, by name; empty as published. */
   edits: string[]
+  /**
+   * The bundle's own account of itself, as the scene runs on it; null where it has none. A
+   * bundle opened from a person's files is in no list of scenes: a page shows it from this.
+   */
+  bundle: BundleAccount | null
+  /** The bundle came from a person's own files, opened in this page: it is kept for as long as the page lives. */
+  local: boolean
 }
 
 /** One control step, as the RoboSim observation term saw it. */
@@ -237,6 +260,13 @@ export type ToHost =
      * The host checks what the file declares against the slot before it is trusted with it.
      */
     policy_file?: PolicyFile
+    /**
+     * A bundle from a person's own files, to load the scene from: its bytes are unpacked by the
+     * host and kept for as long as the page lives. The bundle is named as its zip names itself
+     * — the folder around everything, else the file — and that name is its `build_id` from then
+     * on, in later messages too. `build_id` itself is not read where this is given.
+     */
+    bundle_file?: BundleFile
     /**
      * Description files to load the scene with. Left out: the changes kept in this browser
      * for the bundle, if any. Null: none, and the kept ones are forgotten. Given: these

@@ -91,6 +91,17 @@ export interface SceneFiles {
   scene: { project_id: string; scene_id: string; terminations: Record<string, string> }
 }
 
+/** A bundle saved from the page, as the scene runs on it. */
+export interface SavedBundle {
+  /** The file's name: the bundle's own with `.zip`. */
+  name: string
+  bytes: ArrayBuffer
+  /** How many files are in it. */
+  files: number
+  /** The files a person changed, by name as the section shows them: in the saved bundle they are the published ones. */
+  changed: string[]
+}
+
 /** What the Sim Host does with changes to the scene's files. */
 export interface SceneEdits {
   /**
@@ -99,6 +110,16 @@ export interface SceneEdits {
    * Rejected with why, where the scene would not load with them — it then runs as before.
    */
   apply(changes: readonly FileEdit[] | null): Promise<void>
+  /**
+   * Packs the whole bundle as the scene runs on it, under a name of its own. Rejected with why
+   * and the way back, where the name will not do; the scene runs as before either way.
+   */
+  saveBundle(buildId: string): Promise<SavedBundle>
+  /**
+   * Opens a bundle from a person's own files and loads its first scene, on its own policy.
+   * Rejected with why where the file is not a bundle the scene would load from.
+   */
+  openBundle(file: File): Promise<void>
 }
 
 /**
@@ -124,6 +145,20 @@ const fileKey = (build: string, where: FileWhere): string => `${build}|${JSON.st
 const EDITS_FORMAT = 'RoboSim 场景描述文件的修改'
 
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+/** What an error says, with the way back the Sim Host sends with its refusals. */
+const said = (error: unknown): string => {
+  const fix = (error as { fix?: unknown } | null)?.fix
+  return `${reason(error)}${typeof fix === 'string' && fix ? ` ${fix}` : ''}`
+}
+
+/** Offers a file to be kept: a link followed for its download, then let go. */
+function download(blob: Blob, name: string): void {
+  const link = el('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
 
 function isWhere(value: unknown): value is FileWhere {
   const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
@@ -643,19 +678,26 @@ function drawFiles(
   const restore = el('button', 'RoboSim-internals-button', '全部恢复原样')
   const out = el('button', 'RoboSim-internals-button', '导出修改')
   const into = el('button', 'RoboSim-internals-button', '导入修改')
+  const save = el('button', 'RoboSim-internals-button', '另存为场景包')
+  const open = el('button', 'RoboSim-internals-button', '打开场景包')
+  const opened = el('input')
   const picked = el('input')
   const outcome = el('p', 'RoboSim-internals-outcome')
   picked.type = 'file'
   picked.accept = '.json,application/json'
   picked.hidden = true
   picked.setAttribute('aria-label', '要导入的修改文件')
+  opened.type = 'file'
+  opened.accept = '.zip,application/zip'
+  opened.hidden = true
+  opened.setAttribute('aria-label', '要打开的场景包')
   const toolbar = el('div', 'RoboSim-internals-toolbar')
-  toolbar.append(ask, restore, out, into, picked)
+  toolbar.append(ask, restore, out, into, save, open, opened, picked)
   holder.append(
     el(
       'p',
       'RoboSim-internals-note is-lead',
-      '这些是这个场景赖以运行的描述文件。每个文件上面的参数表列的是文件里有名字的数：在这里改，写进的是下面文件里的那几个字符，别处照旧；也可以直接在框里改。点「应用并重新加载」，场景就按改过的文件重新加载。修改保存在这个浏览器里（按场景包），下次打开还在，也能导出成一份文件带到别处导入；引擎不认的修改会被拒绝，场景照旧按改动之前的文件运行，原因写在下面。',
+      '这些是这个场景赖以运行的描述文件。每个文件上面的参数表列的是文件里有名字的数：在这里改，写进的是下面文件里的那几个字符，别处照旧；也可以直接在框里改。点「应用并重新加载」，场景就按改过的文件重新加载。修改保存在这个浏览器里（按场景包），下次打开还在，能导出成一份修改文件带到别处导入；「另存为场景包」则把整个场景包连同修改存成一个新的（zip），别人打开它就是改过的样子，不再有「已修改」。引擎不认的修改会被拒绝，场景照旧按改动之前的文件运行，原因写在下面。',
     ),
     toolbar,
     outcome,
@@ -663,7 +705,7 @@ function drawFiles(
   // Read off the drafts as the view is: a scene loaded again draws this section anew before
   // the change has been fully said.
   updates.push(() => {
-    ask.disabled = restore.disabled = out.disabled = into.disabled = drafts.pending
+    ask.disabled = restore.disabled = out.disabled = into.disabled = save.disabled = open.disabled = drafts.pending
     outcome.textContent = drafts.outcome?.text ?? ''
     outcome.hidden = drafts.outcome === null
     outcome.classList.toggle('is-failed', drafts.outcome !== null && !drafts.outcome.ok)
@@ -768,20 +810,64 @@ function drawFiles(
       drafts.outcome = { ok: true, text: '没有改过的文件，没有什么可导出。' }
       return
     }
-    const link = el('a')
-    link.href = URL.createObjectURL(
-      new Blob([JSON.stringify({ format: EDITS_FORMAT, build_id: build, files }, null, 2)], { type: 'application/json' }),
-    )
-    link.download = `${build}.edits.json`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    const name = `${build}.edits.json`
+    download(new Blob([JSON.stringify({ format: EDITS_FORMAT, build_id: build, files }, null, 2)], { type: 'application/json' }), name)
     drafts.outcome = {
       ok: true,
-      text: `导出了 ${files.length} 个文件的修改：${link.download}${boxes.some(({ file, area }) => area.value !== file.text) ? '（框里还没应用的改动不在里面）' : ''}`,
+      text: `导出了 ${files.length} 个文件的修改：${name}${boxes.some(({ file, area }) => area.value !== file.text) ? '（框里还没应用的改动不在里面）' : ''}`,
     }
   })
   into.type = 'button'
   into.addEventListener('click', () => picked.click())
+
+  /** While something is done with the bundle as a whole: said how it went at the end. */
+  const altogether = async (doing: string, work: () => Promise<string>): Promise<void> => {
+    drafts.pending = true
+    drafts.outcome = { ok: true, text: doing }
+    try {
+      drafts.outcome = { ok: true, text: await work() }
+    } catch (error) {
+      drafts.outcome = { ok: false, text: said(error) }
+    } finally {
+      drafts.pending = false
+    }
+  }
+
+  // The whole bundle as the scene runs on it, under a name of its own.
+  save.type = 'button'
+  save.title = '把整个场景包（模型、清单、策略的网络）连同你的修改存成一个 zip：别人打开它，看到的就是改过的样子'
+  save.addEventListener('click', () => {
+    const changed = scene.files.some((file) => 'where' in file && file.text !== file.published)
+    const typed = window.prompt(
+      '另存为场景包：给它起个名字（zip 里最外层文件夹的名字，放回站点时也是它的名字）。只能用字母、数字、点、横线和下划线，开头是字母或数字。',
+      `${build}${changed ? '-edited' : '-copy'}`,
+    )
+    if (typed === null) return
+    const id = typed.trim()
+    void altogether('正在把这个场景包连同修改打成一个 zip…', async () => {
+      const saved = await edits.saveBundle(id)
+      download(new Blob([saved.bytes], { type: 'application/zip' }), saved.name)
+      const size = saved.bytes.byteLength >= 1048576 ? `${(saved.bytes.byteLength / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(saved.bytes.byteLength / 1024))} KB`
+      return `已另存为「${saved.name}」（${saved.files} 个文件，${size}）${
+        saved.changed.length > 0 ? `，改过的 ${saved.changed.length} 个文件在里面已是改过的样子，打开它不再标「已修改」` : ''
+      }。要给别人用：把解压出来的 \`${id}/\` 放进站点的 sim/ 目录，在 sim/index.json 的 builds 里加上 \`${id}\`，重新部署；或者点「打开场景包」在这个页面里打开这个 zip（只在这次打开期间有效）。`
+    })
+  })
+
+  // A bundle from a person's own files: one saved here, or one come from elsewhere.
+  open.type = 'button'
+  open.title = '打开一个场景包（zip）：在这里保存的场景包，或者把一个场景包目录压成的 zip。它只在这个页面里有效，刷新之后要重新打开。'
+  open.addEventListener('click', () => opened.click())
+  opened.addEventListener('change', () => {
+    const file = opened.files?.[0]
+    // Cleared, so that picking the same file again asks again.
+    opened.value = ''
+    if (!file) return
+    void altogether('正在打开场景包…', async () => {
+      await edits.openBundle(file)
+      return `已打开场景包「${file.name}」。它来自你的文件，只在这个页面里有效；它的文件在上面，和发布时的一样，没有修改。`
+    })
+  })
   picked.addEventListener('change', () => {
     const file = picked.files?.[0]
     // Cleared, so that picking the same file again asks again.

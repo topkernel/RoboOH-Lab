@@ -26,7 +26,9 @@
  */
 
 import type {
+  BundleAccount,
   BundleEdits,
+  BundleFile,
   CommandInfo,
   FileEdit,
   FileWhere,
@@ -42,8 +44,9 @@ import type {
 } from '../shared/protocol'
 import type { ControlBinding, PolicyRole, SceneMeta, TaskDemo } from '../shared/scene'
 import { armPlugins } from './arms'
-import { fetchText, loadEngine, loadManifestReader } from './engine'
-import { InternalsPanel, type InternalsView, type LoopView, type SceneFile, type SceneFiles, type SceneNote } from './internals'
+import { BUNDLE_ID, fileList, fileListText, packBundle, unpackBundle, type BundleFiles } from './bundle'
+import { fetchJson, fetchText, loadEngine, loadManifestReader } from './engine'
+import { InternalsPanel, type InternalsView, type LoopView, type SavedBundle, type SceneFile, type SceneFiles, type SceneNote } from './internals'
 import { ikPlugin, ikTerms, type IkCommand } from './ik'
 import { binaryCount, readMjz, rewriteMjz } from './mjz'
 import { describe, onnxSignature, unfit, type OnnxSignature } from './onnxMeta'
@@ -99,6 +102,8 @@ interface SceneBundle {
   edits: BundleEdits
   /** The scene's archive, by its path in the bundle. */
   archive: string | null
+  /** The bundle's files, where a person opened it from their own: nothing is fetched for it. */
+  local: BundleFiles | null
 }
 
 type LoadRequest = Extract<ToHost, { type: 'load' }>
@@ -120,6 +125,8 @@ async function fetchBytes(base: string, relPath: string): Promise<ArrayBuffer> {
 const EDITS_KEY = 'robosim.lab.edits'
 
 /** Said with every refusal of changed files: what became of the scene, and the way back. */
+const BUNDLE_FIX =
+  '场景包是「看内部 → 场景文件」里「另存为场景包」存出来的 zip（或者把一个场景包目录压成的 zip），名字只能用字母、数字、点、横线和下划线，并且不能和站点上已有的重名。'
 const EDIT_FIX =
   '场景已经按改动之前的文件重新加载。回到「看内部 → 场景文件」改好再应用，或把文件改回发布时的内容。'
 /** Said where what was refused had been kept from an earlier visit: it is not kept any more. */
@@ -204,6 +211,16 @@ function editedJson(text: string, name: string): unknown {
       '多半是多了或少了逗号、引号或括号没配上。' + EDIT_FIX,
     )
   }
+}
+
+/** A bundle's account of itself as a page shows a scene by it: its name and its scenes that are objects with a name; none where there is none. */
+function bundleAccount(build: unknown): BundleAccount | null {
+  const record = build as { name?: unknown; description?: unknown; scenes?: unknown } | null
+  const scenes = (Array.isArray(record?.scenes) ? record.scenes : []).filter(
+    (item): item is SceneMeta => !!item && typeof item === 'object' && typeof (item as SceneMeta).id === 'string',
+  )
+  if (typeof record?.name !== 'string' || scenes.length === 0) return null
+  return { name: record.name, description: typeof record.description === 'string' ? record.description : '', scenes }
 }
 
 /** The Lab's description of a bundle as published: none where there is none, or none that is JSON. */
@@ -439,6 +456,10 @@ export class SimHost {
   private sceneFiles: Promise<SceneFiles> | null = null
   /** The description files a person changed, by bundle; kept in the browser across visits. */
   private readonly kept: Map<string, BundleEdits> = keptEdits()
+  /** Bundles opened from a person's own files, by the name taken from the file; they live as long as the page. */
+  private readonly local = new Map<string, BundleFiles>()
+  /** What names the site's own bundles have, once asked; read from `sim/index.json`, where there is one. */
+  private siteBundles: Promise<Set<string>> | null = null
   /** How many scenes have been loaded: what the panel draws once per load is drawn again for each. */
   private loads = 0
 
@@ -457,7 +478,7 @@ export class SimHost {
       viewport,
       () => this.internalsView(),
       () => this.readSceneFiles(),
-      { apply: (changes) => this.applyEdits(changes) },
+      { apply: (changes) => this.applyEdits(changes), saveBundle: (id) => this.saveBundle(id), openBundle: (file) => this.openBundle(file) },
       (open) => this.transport.emitToPage({ type: 'internals', open }),
     )
     if (options.internalsButton === false) this.internals.hideButton()
@@ -535,6 +556,80 @@ export class SimHost {
     }
   }
 
+  /**
+   * A bundle a person picked, kept under the name its zip gives itself. That name is refused
+   * where the site has a bundle of its own by it: the two would be taken for one.
+   */
+  private async takeBundle(file: BundleFile): Promise<string> {
+    try {
+      const unpacked = await unpackBundle(file.bytes, file.name)
+      const id = unpacked.id
+      if ((await this.siteBundleNames()).has(id)) {
+        throw new Error(`它的名字「${id}」和这个站点上的一个场景包一样，打开后会和它分不清：另存时换个名字`)
+      }
+      this.local.set(id, unpacked.files)
+      return id
+    } catch (error) {
+      throw new SimHostError('bad_bundle', `打不开「${file.name}」：${reasonOf(error)}`, BUNDLE_FIX)
+    }
+  }
+
+  /** The names of the bundles the site hosts; none where it says. */
+  private siteBundleNames(): Promise<Set<string>> {
+    if (!this.siteBundles) {
+      this.siteBundles = fetchJson(`${import.meta.env.BASE_URL}sim/index.json`, '场景包的索引')
+        .then((index: unknown) => {
+          const builds = (index as { builds?: unknown } | null)?.builds
+          return new Set(Array.isArray(builds) ? builds.filter((id): id is string => typeof id === 'string') : [])
+        })
+        .catch(() => new Set<string>())
+    }
+    return this.siteBundles
+  }
+
+  /** A file of a bundle as published: from the person's own copy where they opened it from one. */
+  private fileBytes(bundle: SceneBundle, relPath: string): Promise<ArrayBuffer> {
+    const own = bundle.local?.get(relPath)
+    return own ? Promise.resolve(own.slice().buffer as ArrayBuffer) : fetchBytes(bundle.baseUrl, relPath)
+  }
+
+  /**
+   * The bundle as the scene runs on it, packed to be kept or given away under a name of its
+   * own. Every file travels: the ones a person changed as they are now — in it they are the
+   * published ones — and the rest as published.
+   */
+  async saveBundle(buildId: string): Promise<SavedBundle> {
+    const bundle = this.bundle
+    if (!bundle) throw new SimHostError('no_scene', '还没有加载场景，没有场景包可存')
+    const id = buildId.trim()
+    if (id === bundle.buildId) {
+      throw new SimHostError('bad_bundle', `「${id}」是正在用的场景包的名字：另存要换一个，不然放回站点时会把原来那份盖掉`, BUNDLE_FIX)
+    }
+    if (!BUNDLE_ID.test(id)) {
+      throw new SimHostError('bad_bundle', '场景包的名字只能用字母、数字、点、横线和下划线，开头要是字母或数字，至多 64 个字符', BUNDLE_FIX)
+    }
+    if ((await this.siteBundleNames()).has(id)) {
+      throw new SimHostError('bad_bundle', `这个站点上已经有叫「${id}」的场景包：另存要换一个名字，免得和它分不清`, BUNDLE_FIX)
+    }
+    const encoder = new TextEncoder()
+    // Every file of the bundle, by the list it was published with, or by what the person's own copy holds.
+    const listed = bundle.local ? [...bundle.local.keys()] : fileList(await fetchText(`${bundle.baseUrl}files.json`, '场景包的文件清单 files.json'))
+    const names = [...new Set([...listed.filter((name) => name !== 'files.json'), 'files.json'])].sort()
+    const files: [string, Uint8Array][] = []
+    for (const name of names) {
+      if (name === 'files.json') files.push([name, encoder.encode(fileListText(names))])
+      else if (name === 'manifest.json') files.push([name, encoder.encode(bundle.edits.manifest ?? bundle.published.manifest)])
+      else if (name === 'RoboSim.json') {
+        const meta = bundle.edits.meta ?? bundle.published.meta
+        if (meta !== null) files.push([name, encoder.encode(meta)])
+      } else if (name === bundle.archive && bundle.edits.archives?.[name] && Object.keys(bundle.edits.archives[name] ?? {}).length > 0) {
+        files.push([name, new Uint8Array(await rewriteMjz(await this.fileBytes(bundle, name), bundle.edits.archives[name] ?? {}))])
+      } else files.push([name, new Uint8Array(await this.fileBytes(bundle, name))])
+    }
+    const bytes = await packBundle(id, files)
+    return { name: `${id}.zip`, bytes, files: files.length, changed: this.loaded?.info.edits ?? [] }
+  }
+
   /** The scene's own files, as the scene runs on them: as published where nobody changed them. */
   private readSceneFiles(): Promise<SceneFiles> {
     if (!this.sceneFiles) this.sceneFiles = this.sceneFilesOf()
@@ -575,7 +670,7 @@ export class SimHost {
       edits.meta,
     )
     if (archive && archive.endsWith('.mjz')) {
-      const bytes = await fetchBytes(bundle.baseUrl, archive)
+      const bytes = await this.fileBytes(bundle, archive)
       const was = await readMjz(bytes)
       const now = edits.archives?.[archive] ?? {}
       for (const entry of [...new Set([...Object.keys(was), ...Object.keys(now)])]) {
@@ -810,6 +905,8 @@ export class SimHost {
   // ── loading ────────────────────────────────────────────────────────────────────────────
 
   private async load(message: LoadRequest): Promise<void> {
+    // A bundle from a person's own files is unpacked here, once, and named as its zip names itself.
+    if (message.bundle_file) message = { ...message, build_id: await this.takeBundle(message.bundle_file), bundle_file: undefined }
     const { edits, before } = this.askEdits(message)
     // Edits named in the message replace the ones kept for the bundle, and are kept from then
     // on: a later load that names none — a retry, a policy switch — finds them there.
@@ -879,6 +976,16 @@ export class SimHost {
   }
 
   /**
+   * Loads the first scene of a bundle a person picked, from their own files, on the scene's own
+   * policy. The bundle is kept for as long as the page lives, under the name its zip gives it.
+   */
+  openBundle(file: File): Promise<void> {
+    return file
+      .arrayBuffer()
+      .then((bytes) => this.ask({ type: 'load', build_id: '', project_id: null, scene_id: null, bundle_file: { name: file.name, bytes } }))
+  }
+
+  /**
    * Changes the scene's description files and loads the scene again on them. Each change
    * names a file and its new text, null being the file as published; null in place of all of
    * them puts every file of the bundle back.
@@ -899,17 +1006,22 @@ export class SimHost {
     this.tools.abort()
     // The site's own copy of the bundle — `sim/<build_id>/` under whatever path the app itself is
     // at — unless the message says it is served from somewhere else.
+    // …or from a person's own files, where the bundle was opened from them in this page.
+    const local = this.local.get(message.build_id) ?? null
     const baseUrl = `${(message.base_path ?? `${import.meta.env.BASE_URL}sim/${message.build_id}/`).replace(/\/+$/, '')}/`
-    const absolute = new URL(baseUrl, window.location.href).href
+    const absolute = local === null ? new URL(baseUrl, window.location.href).href : null
     // Seeded before the load, because the first episode starts inside it.
     random.seed(message.seed ?? Number.NaN)
 
-    // Each file of the bundle is fetched once per load, whoever asks: the manifest's reader,
-    // the engine, the look taken at a changed archive.
+    // Each file of the bundle is read once per load, whoever asks: the manifest's reader, the
+    // engine, the look taken at a changed archive.
     const fetched = new Map<string, Promise<ArrayBuffer>>()
     const bytes = (relPath: string): Promise<ArrayBuffer> => {
       let got = fetched.get(relPath)
-      if (!got) fetched.set(relPath, (got = fetchBytes(absolute, relPath)))
+      if (!got) {
+        const own = local?.get(relPath)
+        fetched.set(relPath, (got = own ? Promise.resolve(own.slice().buffer as ArrayBuffer) : fetchBytes(absolute ?? baseUrl, relPath)))
+      }
       return got
     }
     const source: ByteSource = (relPath) => {
@@ -920,9 +1032,30 @@ export class SimHost {
         : async () => bytes(relPath)
     }
 
+    /** A document of the bundle: from the person's copy, or the site's; none where the bundle has none. */
+    const document = async (name: string, what: string): Promise<string> =>
+      local !== null
+        ? new TextDecoder().decode(await bytes(name))
+        : fetchText(`${baseUrl}${name}`, what).catch(async (error: unknown) => {
+            // Not on the site: a bundle opened from a person's files does not outlive its page.
+            // The site's index says which bundles it has where it says at all; a server that
+            // answers otherwise for a file it has not (a development server answers 500) is read
+            // by the index then.
+            const said = reasonOf(error)
+            // (`fetchText` says the status in parentheses of its own: full-width ones.)
+            const status = /HTTP (\d+)）/.exec(said)?.[1]
+            const known = message.base_path === undefined && status !== undefined ? await this.siteBundleNames() : null
+            if (status === '404' || (known !== null && known.size > 0 && !known.has(message.build_id))) {
+              throw new SimHostError(
+                'no_bundle',
+                `这个站点上没有场景包「${message.build_id}」。从本地打开的场景包只在打开它的那个页面里有效，刷新之后要重新打开。`,
+              )
+            }
+            throw error
+          })
     const [manifestText, metaText] = await Promise.all([
-      fetchText(`${baseUrl}manifest.json`, '场景包的 manifest.json'),
-      fetchText(`${baseUrl}RoboSim.json`, '场景包的 RoboSim.json').catch(() => null),
+      document('manifest.json', '场景包的 manifest.json'),
+      local !== null && !local.has('RoboSim.json') ? Promise.resolve(null) : document('RoboSim.json', '场景包的 RoboSim.json').catch(() => null),
     ])
     const published = { manifest: manifestText, meta: metaText }
     const manifest = edits.manifest === undefined ? JSON.parse(manifestText) : editedJson(edits.manifest, 'manifest.json')
@@ -1134,9 +1267,20 @@ export class SimHost {
       })),
       reset_summary: sceneMeta?.reset?.summary ?? null,
       edits: editedNames(edits, published, archive, publishedFiles),
+      bundle: bundleAccount(build),
+      local: local !== null,
     }
-    this.loaded = { baseUrl, projectId: project.id, sceneId: sceneEntry.id, info, rebuilt: changed }
-    this.bundle = { baseUrl: absolute, buildId: message.build_id, projectId: project.id, sceneId: sceneEntry.id, published, edits, archive }
+    this.loaded = { baseUrl: local === null ? baseUrl : `local:${message.build_id}/`, projectId: project.id, sceneId: sceneEntry.id, info, rebuilt: changed }
+    this.bundle = {
+      baseUrl: absolute ?? `local:${message.build_id}/`,
+      buildId: message.build_id,
+      projectId: project.id,
+      sceneId: sceneEntry.id,
+      published,
+      edits,
+      archive,
+      local,
+    }
     // The panel reads the files of the scene that is up now, and draws itself again for it.
     this.sceneFiles = null
     this.loads += 1
