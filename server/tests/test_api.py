@@ -16,20 +16,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import make_capability_service, make_settings
-from robooh_lab import __version__
-from robooh_lab.app import create_app
-from robooh_lab.cli import main
-from robooh_lab.jobs.dryrun import DryRunExecutor
-from robooh_lab.jobs.models import (
+from RoboSim import __version__
+from RoboSim.app import create_app
+from RoboSim.cli import main
+from RoboSim.jobs.dryrun import DryRunExecutor
+from RoboSim.jobs.models import (
     CONFIG_MODEL_OF_KIND,
     PARADIGM_OF_KIND,
     Job,
     JobKind,
     JobStatus,
 )
-from robooh_lab.jobs.rl import RlTrainExecutor
-from robooh_lab.lab import assemble
-from robooh_lab.platform.capabilities import VLA_BROWSER_REPLAY_BLOCKERS
+from RoboSim.jobs.rl import RlTrainExecutor
+from RoboSim.lab import assemble
+from RoboSim.platform.capabilities import VLA_BROWSER_REPLAY_BLOCKERS
 
 
 class Filed(DryRunExecutor):
@@ -449,7 +449,7 @@ def test_what_is_not_built_says_so(tmp_path: Path) -> None:
 def test_the_command_line_answers_without_serving(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("ROBOOH_LAB__SERVER__DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("RoboSim__SERVER__DATA_DIR", str(tmp_path / "data"))
     assert main(["jobs"]) == 0
     assert json.loads(capsys.readouterr().out) == []
     with pytest.raises(SystemExit):

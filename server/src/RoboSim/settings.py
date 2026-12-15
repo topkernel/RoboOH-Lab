@@ -1,7 +1,7 @@
 """Platform settings.
 
-Sources, highest priority first: environment variables (`ROBOOH_LAB__<section>__<key>`),
-a TOML file (`ROBOOH_LAB_CONFIG`, else `<repo>/robooh.toml` when present), defaults.
+Sources, highest priority first: environment variables (`RoboSim__<section>__<key>`),
+a TOML file (`RoboSim_CONFIG`, else `<repo>/RoboSim.toml` when present), defaults.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from pydantic_settings import (
 
 def find_repo_root() -> Path:
     """Locate the repository root (the dir holding docs/DESIGN.md and server/pyproject.toml)."""
-    override = os.environ.get("ROBOOH_LAB_REPO_ROOT")
+    override = os.environ.get("RoboSim_REPO_ROOT")
     if override:
         return Path(override).expanduser().resolve()
     here = Path(__file__).resolve()
@@ -148,7 +148,7 @@ class ServerSettings(BaseModel):
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="ROBOOH_LAB__",
+        env_prefix="RoboSim__",
         env_nested_delimiter="__",
         extra="ignore",
     )
@@ -177,10 +177,10 @@ class Settings(BaseSettings):
 
     @staticmethod
     def _config_file() -> Path | None:
-        explicit = os.environ.get("ROBOOH_LAB_CONFIG")
+        explicit = os.environ.get("RoboSim_CONFIG")
         if explicit:
             return Path(explicit).expanduser().resolve()
-        default = REPO_ROOT / "robooh.toml"
+        default = REPO_ROOT / "RoboSim.toml"
         return default if default.is_file() else None
 
     @property

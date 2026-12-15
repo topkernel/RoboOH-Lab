@@ -1,5 +1,5 @@
 [project]
-name = "robooh-lab"
+name = "RoboSim"
 version = "0.1.0"
 description = "RoboOH-Lab: browser-first embodied-AI training visualization and simulation platform (local backend)"
 license = { text = "MIT" }
@@ -25,20 +25,20 @@ dev = [
 ]
 
 [project.scripts]
-robooh-lab = "robooh_lab.cli:main"
+RoboSim = "RoboSim.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/robooh_lab"]
+packages = ["src/RoboSim"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-filterwarnings = ["error::DeprecationWarning:robooh_lab.*"]
+filterwarnings = ["error::DeprecationWarning:RoboSim.*"]
 
 [tool.ruff]
 line-length = 110

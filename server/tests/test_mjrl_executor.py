@@ -16,22 +16,22 @@ import pytest
 from pydantic import ValidationError
 
 from conftest import caps_for, make_capability_service, make_settings, status
-from robooh_lab.jobs.executor import Executor, PlanError, Stage
-from robooh_lab.jobs.manager import JobError, JobManager
-from robooh_lab.jobs.mjlab import MjlabParseState
-from robooh_lab.jobs.mjrl import MJLAB_ONLY, MjrlTrainExecutor
-from robooh_lab.jobs.models import (
+from RoboSim.jobs.executor import Executor, PlanError, Stage
+from RoboSim.jobs.manager import JobError, JobManager
+from RoboSim.jobs.mjlab import MjlabParseState
+from RoboSim.jobs.mjrl import MJLAB_ONLY, MjrlTrainExecutor
+from RoboSim.jobs.models import (
     JobKind,
     JobPhase,
     JobStatus,
     RlTrainConfig,
 )
-from robooh_lab.jobs.rl import RlTrainExecutor
-from robooh_lab.platform import RL_CPU_MAX_ITERATIONS, RL_CPU_NUM_ENVS
-from robooh_lab.platform.probes import ToolchainStatus
-from robooh_lab.settings import ToolchainSettings
-from robooh_lab.store import read_jsonl
-from robooh_lab.toolchains import Location, ToolchainRegistry
+from RoboSim.jobs.rl import RlTrainExecutor
+from RoboSim.platform import RL_CPU_MAX_ITERATIONS, RL_CPU_NUM_ENVS
+from RoboSim.platform.probes import ToolchainStatus
+from RoboSim.settings import ToolchainSettings
+from RoboSim.store import read_jsonl
+from RoboSim.toolchains import Location, ToolchainRegistry
 from test_tfrecord import event_bytes, write
 
 TESTS = Path(__file__).resolve().parent

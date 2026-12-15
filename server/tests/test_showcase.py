@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from robooh_lab.settings import ToolchainSettings
-from robooh_lab.sim.showcase import (
+from RoboSim.settings import ToolchainSettings
+from RoboSim.sim.showcase import (
     CONTROLS,
     HOW_IT_DOES,
     JUMPER,
@@ -92,11 +92,11 @@ async def test_the_checkout_comes_from_the_mjrl_toolchain(monkeypatch: pytest.Mo
         return lambda: SimpleNamespace(toolchains=toolchains)
 
     nothing = settings({})
-    monkeypatch.setattr("robooh_lab.settings.Settings", nothing)
+    monkeypatch.setattr("RoboSim.settings.Settings", nothing)
     assert await defaults() == (None, None)
     checkout = Path("/somewhere/jumper")
     monkeypatch.setattr(
-        "robooh_lab.settings.Settings", settings({"mjrl": ToolchainSettings(kind="uv", project=checkout)})
+        "RoboSim.settings.Settings", settings({"mjrl": ToolchainSettings(kind="uv", project=checkout)})
     )
     # Not a conda environment, so it names no interpreter: `--python` has to.
     assert await defaults() == (None, checkout)

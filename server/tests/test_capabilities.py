@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from conftest import caps_for, make_capability_service, make_settings, status
-from robooh_lab.platform import (
+from RoboSim.platform import (
     RL_CPU_MAX_ITERATIONS,
     RL_CPU_NUM_ENVS,
     GpuInfo,
@@ -14,7 +14,7 @@ from robooh_lab.platform import (
     recommend_rl,
     recommend_vla,
 )
-from robooh_lab.platform.capabilities import VLA_BROWSER_REPLAY_BLOCKERS, os_name
+from RoboSim.platform.capabilities import VLA_BROWSER_REPLAY_BLOCKERS, os_name
 
 READY = {
     "lerobot": status("lerobot", backend="cuda", peft=False, devices=[]),

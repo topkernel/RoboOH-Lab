@@ -8,7 +8,7 @@ policy; every checkpoint save exports the ONNX it needs.
 
 The command imports one:
 
-    python -m robooh_lab.sim.showcase --policy <run>/2026-01-01_12-00-00.onnx --step 9498
+    python -m RoboSim.sim.showcase --policy <run>/2026-01-01_12-00-00.onnx --step 9498
 
 and `pnpm sim:builtins` then serves it with the other scenes. Where the repository and its
 environment are comes from the `mjrl` toolchain (settings `toolchains.mjrl`: a conda environment
@@ -146,7 +146,7 @@ async def defaults() -> tuple[str | None, Path | None]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m robooh_lab.sim.showcase", description="Import a trained RL policy as a scene bundle."
+        prog="python -m RoboSim.sim.showcase", description="Import a trained RL policy as a scene bundle."
     )
     parser.add_argument("scene", nargs="?", default="jumper_tripod", choices=sorted(SHOWCASES))
     parser.add_argument("--policy", type=Path, required=True, help="训练时随检查点导出的 ONNX 文件")

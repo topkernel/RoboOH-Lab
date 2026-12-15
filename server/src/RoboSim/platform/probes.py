@@ -138,7 +138,7 @@ def _disabled(name: str, toolchain: Toolchain) -> ToolchainStatus:
         configured=False,
         available=False,
         reason="未配置该工具链",
-        fix="在 robooh.toml 的 [toolchains.<name>] 中配置，或设置 ROBOOH_LAB__TOOLCHAINS__<NAME>__KIND",
+        fix="在 RoboSim.toml 的 [toolchains.<name>] 中配置，或设置 RoboSim__TOOLCHAINS__<NAME>__KIND",
         details={"kind": toolchain.settings.kind},
     )
 
@@ -424,7 +424,7 @@ async def probe_mjrl(toolchain: Toolchain) -> ToolchainStatus:
             path=str(location.root),
             available=False,
             reason="没有指明 mjrl-lab 仓库的根目录",
-            fix="在 robooh.toml 的 [toolchains.mjrl] 中设置 project 指向该仓库",
+            fix="在 RoboSim.toml 的 [toolchains.mjrl] 中设置 project 指向该仓库",
         )
     result = await toolchain.run(["python", "-c", _MJRL_PROBE], timeout=240, cwd=repo)
     data = _marker_json(result) if result else None

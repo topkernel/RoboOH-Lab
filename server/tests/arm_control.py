@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from robooh_lab.sim import so101
+from RoboSim.sim import so101
 
 #: The most a direction error counts for, in radians, as in the browser's `robooh_ik`.
 TURN_CAP = 0.3

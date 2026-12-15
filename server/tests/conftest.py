@@ -12,22 +12,22 @@ from typing import Any
 
 import pytest
 
-from robooh_lab import __version__
-from robooh_lab.platform import (
+from RoboSim import __version__
+from RoboSim.platform import (
     Capabilities,
     CapabilityService,
     GpuInfo,
     RuaLlmInfo,
     ToolchainStatus,
 )
-from robooh_lab.platform.capabilities import build_capabilities
-from robooh_lab.settings import Settings, ToolchainSettings
-from robooh_lab.toolchains import TOOLCHAIN_NAMES, ToolchainRegistry
+from RoboSim.platform.capabilities import build_capabilities
+from RoboSim.settings import Settings, ToolchainSettings
+from RoboSim.toolchains import TOOLCHAIN_NAMES, ToolchainRegistry
 
 
 def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
     # Every toolchain is named, disabled unless said otherwise. Settings sources merge their
-    # dicts, so an empty `toolchains` would let the developer's own robooh.toml (which names a
+    # dicts, so an empty `toolchains` would let the developer's own RoboSim.toml (which names a
     # conda environment and a checkout on this or that machine) decide what a test sees.
     toolchains = {name: ToolchainSettings(kind="disabled") for name in TOOLCHAIN_NAMES}
     toolchains.update(overrides.pop("toolchains", {}))

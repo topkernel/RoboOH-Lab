@@ -50,7 +50,7 @@
                │                       │ /api/.../stream       │ /ws/sim（工具调用、
                │                       │                       │ 遥测、录制、评测）
 ┌──────────────▼───────────────────────▼───────────────────────▼───────────────┐
-│ 本地后端 robooh_lab（FastAPI；不 import torch / mujoco / lerobot / mjlab）      │
+│ 本地后端 RoboSim（FastAPI；不 import torch / mujoco / lerobot / mjlab）      │
 │  api/ · platform/ 能力声明 · toolchains 环境注册表 · jobs 作业系统                │
 │  metrics 日志归一化 · checkpoints · sim 场景包 · datasets 采集 · eval 评测        │
 │  rua 编排 · ros 桥接 · wma                                                       │
@@ -90,10 +90,10 @@
 ```text
 RoboOH-Lab/
 ├── docs/                      DESIGN.md · REVIEW.md
-├── server/                    后端（Python ≥ 3.11，包名 robooh_lab）
+├── server/                    后端（Python ≥ 3.11，包名 RoboSim）
 │   ├── pyproject.toml
 │   ├── tests/
-│   └── src/robooh_lab/
+│   └── src/RoboSim/
 │       ├── main.py            create_app()、生命周期、静态挂载
 │       ├── settings.py        配置 · store.py 原子 JSON · events.py 事件流
 │       ├── toolchains.py      环境注册表：conda / uv / system / disabled
@@ -407,7 +407,7 @@ RUA 时间线中每一轮：
 
 ### 5.2 配置
 
-来源优先级（高 → 低）：环境变量 `ROBOOH_LAB__<段>__<键>` → TOML 文件（`ROBOOH_LAB_CONFIG`，否则 `<仓库>/robooh.toml`）→ 默认值。
+来源优先级（高 → 低）：环境变量 `RoboSim__<段>__<键>` → TOML 文件（`RoboSim_CONFIG`，否则 `<仓库>/RoboSim.toml`）→ 默认值。
 
 | 配置段 | 关键字段 | 默认 |
 | --- | --- | --- |
@@ -434,7 +434,7 @@ RUA 时间线中每一轮：
 | lerobot | `lerobot-train` 可执行；`lerobot` 版本；`peft` 是否可选；`torch` 的加速后端与设备名 | 安装命令；LoRA 额外依赖说明 |
 | mjlab | `uv` 可用；工程含 `mjlab`；`list-envs` 可列出任务；**`warp` 的首选设备** | 克隆 mjlab 并 `uv sync`；AMD 指明需 ROCm 实验分支 |
 | mjswan | `import mjswan, mujoco` 的版本；`node --version` | 建独立环境安装 `mjswan` |
-| mjrl（mjrl-lab） | 解释器可用；`project` 指向含 `scripts/train.py` 的仓库；仓库的任务表能读出来（有哪些任务） | 克隆 mjrl-lab 仓库并建好它的环境；在 `robooh.toml` 的 `toolchains.mjrl` 写上环境名与仓库根目录 |
+| mjrl（mjrl-lab） | 解释器可用；`project` 指向含 `scripts/train.py` 的仓库；仓库的任务表能读出来（有哪些任务） | 克隆 mjrl-lab 仓库并建好它的环境；在 `RoboSim.toml` 的 `toolchains.mjrl` 写上环境名与仓库根目录 |
 | ros | `ros2` 可执行；`ros2 pkg prefix rosbridge_server` 成功 | `conda install -c robostack-staging ros-humble-rosbridge-suite` |
 
 探测结果带 TTL 缓存（默认 30 秒），torch / warp 探测为 300 秒；`POST /api/capabilities/refresh` 强制刷新。
@@ -719,7 +719,7 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 
 错误体统一为 `{error: <code>, reason: <可读原因>, [fix]: <修复提示>}`。框架自己拒绝的两种情况也是这副样子：没有的地址 `404 not_found`，路径有而方法不对 `405 method_not_allowed`（带 `Allow`）。
 
-**实现状态（2026-12-15）**：下面前十行（到场景包静态托管为止）已实现，在本机真实环境里启动服务逐个核对过；数据集、评测、RUA、ROS 桥、WMA、远程训练各路径被问到时回答 `501 {error: not_implemented, reason, fix}`（D8：说了没做，不装作有）；`/ws/sim` 未做，`/api/sim/endpoints` 恒为空。每个接口的机器可读说明由服务自己挂在 `/openapi.json` 与 `/docs`。装配在 `lab.py`：一份工具链注册表、一份能力声明、一份场景包注册表、一个作业管理器，接给 HTTP 路由、命令行与测试；入口是 `robooh-lab serve`（另有 `capabilities`、`tasks`、`jobs` 三个查询命令）。
+**实现状态（2026-12-15）**：下面前十行（到场景包静态托管为止）已实现，在本机真实环境里启动服务逐个核对过；数据集、评测、RUA、ROS 桥、WMA、远程训练各路径被问到时回答 `501 {error: not_implemented, reason, fix}`（D8：说了没做，不装作有）；`/ws/sim` 未做，`/api/sim/endpoints` 恒为空。每个接口的机器可读说明由服务自己挂在 `/openapi.json` 与 `/docs`。装配在 `lab.py`：一份工具链注册表、一份能力声明、一份场景包注册表、一个作业管理器，接给 HTTP 路由、命令行与测试；入口是 `RoboSim serve`（另有 `capabilities`、`tasks`、`jobs` 三个查询命令）。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -777,7 +777,7 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 
 ## 9. 实施状态
 
-截至 2026-12-15，开发分支 `feat/robooh-lab`。「已验证」指有自动化测试，并且在真实浏览器或真实 MuJoCo 里跑过；没有验证的地方照实写。
+截至 2026-12-15，开发分支 `feat/RoboSim`。「已验证」指有自动化测试，并且在真实浏览器或真实 MuJoCo 里跑过；没有验证的地方照实写。
 
 | 模块 | 状态 | 怎么验证的 |
 | --- | --- | --- |
@@ -796,7 +796,7 @@ running ──(退出码 ≠ 0 / 异常)─▶ failed      running ──(cancel
 | 强化学习的回放：跳跳 | 已有：`jumper.tripod` 加一个真训练过的策略 → 场景包 → 浏览器。面板如实写着这个策略站得稳、还跟不上速度指令 | 浏览器里 1000 步 / 20 秒「时间到」、实时 ×1.00；构建后的保真度核对；抓到过一次不保真的场景包并修掉（D14） |
 | 强化学习的回放：MicroDuck | 未开始：要从上游取资产与任务；树里如实标着「待做」 | |
 | 强化学习的训练与回放：mjlab 后端（NVIDIA 显卡） | 待集成验证：代码与测试都有，本机没有 NVIDIA 显卡 | |
-| §6 API 契约与应用装配（`lab.py`、`app.py`、`api/`、`cli.py`） | 已实现：`robooh-lab serve` 启动服务，§6 表里到场景包托管为止的接口都有；没做的如实 `501`；`/ws/sim` 未做 | `tests/test_api.py`（FastAPI 的测试客户端，探针是假的、训练执行器换成空跑的）：装配与接线、拒绝的措辞（403 / 422 / 404 / 409 / 501 / 405）、事件流的重放与续传、取消与删除。本机真实环境里 `robooh-lab serve` 启动后逐个用 curl 核对，并从接口提交一次跳跳训练（8 个环境、3 次迭代，5 秒，85 个指标点、两个检查点），再从它的检查点构建出回放场景包 |
+| §6 API 契约与应用装配（`lab.py`、`app.py`、`api/`、`cli.py`） | 已实现：`RoboSim serve` 启动服务，§6 表里到场景包托管为止的接口都有；没做的如实 `501`；`/ws/sim` 未做 | `tests/test_api.py`（FastAPI 的测试客户端，探针是假的、训练执行器换成空跑的）：装配与接线、拒绝的措辞（403 / 422 / 404 / 409 / 501 / 405）、事件流的重放与续传、取消与删除。本机真实环境里 `RoboSim serve` 启动后逐个用 curl 核对，并从接口提交一次跳跳训练（8 个环境、3 次迭代，5 秒，85 个指标点、两个检查点），再从它的检查点构建出回放场景包 |
 | 部署到 GitHub Pages | 未开始：目前只能本机运行 | |
 
 真实训练里，mjrl-lab（处理器）的一条已经在本平台里端到端跑过：提交作业、训练出检查点、构建回放场景包、在浏览器里回放。LeRobot 与 mjlab 的还没有：执行器的命令行是对的，但「提交一个作业并训练出检查点」这条链路要在它们各自的环境里验证（本机的 LeRobot 环境没有可用的数据集与权重来源，huggingface.co 不可达；mjlab 要 NVIDIA 显卡）。mjrl-lab 那条已经从 HTTP 接口走通过，训练台的页面还没有。

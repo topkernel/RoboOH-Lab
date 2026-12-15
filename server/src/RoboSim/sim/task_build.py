@@ -97,7 +97,7 @@ NEEDS_ENVIRONMENT = "# ---- from here on, the task's environment is needed ----"
 
 # Runs inside the task's environment, with the spec's path as its only argument.
 _SCRIPT = r'''
-"""Written by robooh_lab.sim.task_build; runs inside the task's own environment."""
+"""Written by RoboSim.sim.task_build; runs inside the task's own environment."""
 import json
 import math
 import re

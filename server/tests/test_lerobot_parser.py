@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from robooh_lab.metrics.lerobot_parser import LerobotParseState, parse_line, parse_number
+from RoboSim.metrics.lerobot_parser import LerobotParseState, parse_line, parse_number
 
 FIXTURE = Path(__file__).parent / "fixtures" / "lerobot_metrics.log"
 

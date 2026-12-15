@@ -6,10 +6,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from robooh_lab.platform.probes import list_mjrl_tasks, probe_mjrl
-from robooh_lab.process import RunResult
-from robooh_lab.settings import ToolchainSettings
-from robooh_lab.toolchains import Location
+from RoboSim.platform.probes import list_mjrl_tasks, probe_mjrl
+from RoboSim.process import RunResult
+from RoboSim.settings import ToolchainSettings
+from RoboSim.toolchains import Location
 
 
 class Probed:

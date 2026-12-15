@@ -22,14 +22,14 @@ from typing import Any
 import pytest
 
 from conftest import make_settings
-from robooh_lab.checkpoints import Checkpoint
-from robooh_lab.jobs.executor import PlanError
-from robooh_lab.jobs.models import SimBuildConfig
-from robooh_lab.settings import Settings
-from robooh_lab.sim import SimService
-from robooh_lab.sim.models import SceneMeta
-from robooh_lab.sim.service import SimError
-from robooh_lab.sim.task_build import (
+from RoboSim.checkpoints import Checkpoint
+from RoboSim.jobs.executor import PlanError
+from RoboSim.jobs.models import SimBuildConfig
+from RoboSim.settings import Settings
+from RoboSim.sim import SimService
+from RoboSim.sim.models import SceneMeta
+from RoboSim.sim.service import SimError
+from RoboSim.sim.task_build import (
     COMMAND_BINDINGS,
     NEEDS_ENVIRONMENT,
     SCRIPT_NAME,
@@ -80,7 +80,7 @@ def make_fake_python(tmp_path: Path) -> str:
 
 
 def no_uv(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("robooh_lab.sim.task_build.shutil.which", lambda name: None)
+    monkeypatch.setattr("RoboSim.sim.task_build.shutil.which", lambda name: None)
 
 
 # -- what is written for the Builder -----------------------------------------------------------
@@ -353,7 +353,7 @@ def test_a_bundle_that_steps_differently_from_its_task_is_named(
 def test_the_built_bundles_are_read_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("mujoco")
     scenes_in = script_checks(tmp_path, monkeypatch)["scenes_in"]
-    bundle = tmp_path / "out" / "robooh-lab" / "jumper_tripod" / "scene.mjz"
+    bundle = tmp_path / "out" / "RoboSim" / "jumper_tripod" / "scene.mjz"
     bundle.parent.mkdir(parents=True)
     with zipfile.ZipFile(bundle, "w") as archive:
         archive.writestr("scene.xml", TWO_JOINTS.format(option=TRAINED_OPTION))
@@ -361,7 +361,7 @@ def test_the_built_bundles_are_read_back(tmp_path: Path, monkeypatch: pytest.Mon
     document = {
         "projects": [
             {
-                "id": "robooh-lab",
+                "id": "RoboSim",
                 "scenes": [{"id": "jumper_tripod", "control_dt": 0.02}, {"id": "not_built"}],
             }
         ]
@@ -410,7 +410,7 @@ async def test_mjswan_is_installed_once_into_a_directory_of_the_labs_own(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     uv = fake_uv(tmp_path / "calls")
-    monkeypatch.setattr("robooh_lab.sim.task_build.shutil.which", lambda name: uv if name == "uv" else None)
+    monkeypatch.setattr("RoboSim.sim.task_build.shutil.which", lambda name: uv if name == "uv" else None)
     overlay = tmp_path / "data" / "toolchains" / "mjswan-py"
     assert await ensure_overlay(overlay, "/env/bin/python") == overlay
     assert (overlay / "mjswan" / "__init__.py").is_file()
@@ -422,10 +422,10 @@ async def test_mjswan_is_installed_once_into_a_directory_of_the_labs_own(
 async def test_without_uv_or_without_the_index_there_is_no_overlay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("robooh_lab.sim.task_build.shutil.which", lambda name: None)
+    monkeypatch.setattr("RoboSim.sim.task_build.shutil.which", lambda name: None)
     assert await ensure_overlay(tmp_path / "o", "/env/bin/python") is None
     uv = fake_uv(tmp_path / "calls", fail=True)
-    monkeypatch.setattr("robooh_lab.sim.task_build.shutil.which", lambda name: uv if name == "uv" else None)
+    monkeypatch.setattr("RoboSim.sim.task_build.shutil.which", lambda name: uv if name == "uv" else None)
     assert await ensure_overlay(tmp_path / "o", "/env/bin/python") is None
     assert not list(tmp_path.glob("o.tmp*"))
 
@@ -546,7 +546,7 @@ class FakeToolchain:
         self._python = python
 
     async def locate(self) -> Any:
-        from robooh_lab.toolchains import Location
+        from RoboSim.toolchains import Location
 
         return (
             Location(ok=True, root=Path("/env")) if self._python else Location(ok=False, reason="环境不存在")
@@ -581,8 +581,8 @@ class FakeCheckpoints:
 def make_executor(
     data: Path, *, python: str | None = "/env/bin/python", onnx: str | None = "/data/a.onnx"
 ) -> Any:
-    from robooh_lab.sim.mjswan_build import SimBuildExecutor
-    from robooh_lab.toolchains import ToolchainRegistry
+    from RoboSim.sim.mjswan_build import SimBuildExecutor
+    from RoboSim.toolchains import ToolchainRegistry
 
     settings: Settings = make_settings(data)
     registry = ToolchainRegistry({})

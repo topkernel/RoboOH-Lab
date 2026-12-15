@@ -30,7 +30,7 @@ from xml.etree import ElementTree as ET
 
 from .onnx import linear_tanh_model
 
-#: server/src/robooh_lab/sim/so101.py -> the repository root, so this module needs no settings.
+#: server/src/RoboSim/sim/so101.py -> the repository root, so this module needs no settings.
 ROBOT_XML = Path(__file__).resolve().parents[4] / "assets" / "robots" / "so101" / "so101.xml"
 ROBOT_SOURCE = {
     "kind": "open_model",

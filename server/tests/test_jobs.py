@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 
 from conftest import make_capability_service, make_settings, status
-from robooh_lab.events import EventLog, parse_last_event_id, sse_frame
-from robooh_lab.jobs.dryrun import DryRunExecutor
-from robooh_lab.jobs.lerobot import LerobotTrainExecutor
-from robooh_lab.jobs.manager import JobError, JobManager
-from robooh_lab.jobs.models import Job, JobKind, JobStatus
-from robooh_lab.store import read_jsonl, write_json
+from RoboSim.events import EventLog, parse_last_event_id, sse_frame
+from RoboSim.jobs.dryrun import DryRunExecutor
+from RoboSim.jobs.lerobot import LerobotTrainExecutor
+from RoboSim.jobs.manager import JobError, JobManager
+from RoboSim.jobs.models import Job, JobKind, JobStatus
+from RoboSim.store import read_jsonl, write_json
 
 
 def make_manager(settings, *, vla: bool = True, **kwargs) -> JobManager:
@@ -243,7 +243,7 @@ async def test_plan_failure_is_reported_not_raised(tmp_path: Path) -> None:
 
     class NoStages(DryRunExecutor):
         async def plan(self, job_id, config, job_dir):  # type: ignore[override]
-            from robooh_lab.jobs.executor import PlanError
+            from RoboSim.jobs.executor import PlanError
 
             raise PlanError("没有可用的 GPU")
 
@@ -308,7 +308,7 @@ async def test_media_listing_stays_inside_the_job_directory(tmp_path: Path) -> N
     assert [m["name"] for m in manager.media(job.id)] == ["videos/rollout.mp4"]
     assert manager.media_path(job.id, "videos/rollout.mp4").name == "rollout.mp4"
     with pytest.raises(JobError) as exc:
-        manager.media_path(job.id, "../../robooh.toml")
+        manager.media_path(job.id, "../../RoboSim.toml")
     assert exc.value.status_code == 404
 
 

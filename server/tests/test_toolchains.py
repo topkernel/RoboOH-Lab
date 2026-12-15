@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from robooh_lab.process import run_capture
-from robooh_lab.settings import ToolchainSettings
-from robooh_lab.toolchains import (
+from RoboSim.process import run_capture
+from RoboSim.settings import ToolchainSettings
+from RoboSim.toolchains import (
     CondaToolchain,
     DisabledToolchain,
     ToolchainError,

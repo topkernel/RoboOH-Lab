@@ -23,7 +23,7 @@
 | 一句话指挥 | 已有，是预置计划 | 三句话：「让它自己稳住五秒」「把方块放进目标区」「把这件 T 恤叠好」。一句话对应一份事先写好的计划，拆成工具调用发给仿真；会自己想办法的 Agent（编排）未做 |
 | 回合结束停在最后一帧 | 已完成 | 终止条件一成立画面就停住，宿主当场报回合结束；叠好的毛巾留在桌上，点「下一回合」才开始新的一局 |
 | 「一切可见」的内部视图 | 仿真台的第一块已有 | 「看内部」：这一步的观测、动作、指令项、终止条件；逆运动学的目标与实际、关节限位；场景文件；正在运行的源码。画面里有目标标记。训练出来的策略，场景面板写明它看到什么、输出什么、动作怎么变成力、一回合多长、每一拍怎么走物理、随机了什么，以及构建时的提醒。采集、训练、评测的内部视图未做 |
-| HTTP 服务入口 | 已有 | `uv run robooh-lab serve` 把后端启动起来：系统信息与能力声明、作业（提交、事件流、指标、日志、取消、删除）、各后端认识的强化学习任务、检查点与回放构建、场景包清单与托管。设计里有而代码里没有的部分如实回答 501。在本机真实环境里从接口提交过一次跳跳训练并从它的检查点构建出回放场景包。仿真宿主与后端之间的 WebSocket 通道（`/ws/sim`）未做 |
+| HTTP 服务入口 | 已有 | `uv run RoboSim serve` 把后端启动起来：系统信息与能力声明、作业（提交、事件流、指标、日志、取消、删除）、各后端认识的强化学习任务、检查点与回放构建、场景包清单与托管。设计里有而代码里没有的部分如实回答 501。在本机真实环境里从接口提交过一次跳跳训练并从它的检查点构建出回放场景包。仿真宿主与后端之间的 WebSocket 通道（`/ws/sim`）未做 |
 | 操作指引（按讲次的步骤与完成校验） | 未开始 | 左侧的树已经按 15 讲排好，每一讲写着 Lab 做到了哪一步 |
 | 数据集、训练页、评测、RUA 编排、ROS 2 桥、网页终端 | 未开始 | |
 | 收杯子、扔垃圾、收拾桌面、LeKiwi 场景 | 未开始 | 树里如实标着「待做」 |
@@ -68,7 +68,7 @@
 | Node.js | 22.12 及以上，pnpm | 前端跑不了 |
 | conda 环境 `lerobot` | LeRobot 0.4.4 | 训练与数据集导出不可用，其余照常 |
 | MuJoCo（Python 包） | 任意较新版本 | 只是跳过需要它的 15 个测试：机械臂演练、倒立摆闭环、构建脚本的检查 |
-| mjlab（要 NVIDIA 显卡），或 mjrl-lab | 任一 | 强化学习的训练不可用，训练出的策略也构建不成回放场景包，其余照常。mjrl-lab 在处理器上就能训练；配置见 `robooh.example.toml` 的 `toolchains.mjrl` |
+| mjlab（要 NVIDIA 显卡），或 mjrl-lab | 任一 | 强化学习的训练不可用，训练出的策略也构建不成回放场景包，其余照常。mjrl-lab 在处理器上就能训练；配置见 `RoboSim.example.toml` 的 `toolchains.mjrl` |
 
 ### 后端
 
@@ -84,13 +84,13 @@ uv run ruff check . && uv run ruff format --check .
 
 ```bash
 cd server
-uv run robooh-lab serve            # http://127.0.0.1:8000 ，每个接口的说明在 /docs
-uv run robooh-lab capabilities     # 这台机器能做什么（能力声明）
-uv run robooh-lab tasks            # 各后端认识的强化学习任务
-uv run robooh-lab jobs             # 记录在案的作业
+uv run RoboSim serve            # http://127.0.0.1:8000 ，每个接口的说明在 /docs
+uv run RoboSim capabilities     # 这台机器能做什么（能力声明）
+uv run RoboSim tasks            # 各后端认识的强化学习任务
+uv run RoboSim jobs             # 记录在案的作业
 ```
 
-配置是仓库根目录的 `robooh.toml`（本机的那份不入库；`robooh.example.toml` 有每一项的说明），环境变量在它之上：`ROBOOH_LAB__SERVER__PORT=8001`。监听地址与端口也可以用 `serve --host/--port` 临时改。
+配置是仓库根目录的 `RoboSim.toml`（本机的那份不入库；`RoboSim.example.toml` 有每一项的说明），环境变量在它之上：`RoboSim__SERVER__PORT=8001`。监听地址与端口也可以用 `serve --host/--port` 临时改。
 
 接口一览（出错时一律是 `{error, reason, [fix]}`）：
 
@@ -129,7 +129,7 @@ pnpm dev               # http://127.0.0.1:5173
 `sim:builtins` 默认调用 `python3`。如果它导入不了后端的依赖，用环境变量指一个能用的：
 
 ```bash
-ROBOOH_PYTHON="uv run --project server python" pnpm sim:builtins
+RoboSim_PYTHON="uv run --project server python" pnpm sim:builtins
 ```
 
 ### 仿真台
@@ -153,7 +153,7 @@ ROBOOH_PYTHON="uv run --project server python" pnpm sim:builtins
 | 倒立摆 | `/sim-host.html?build=builtin_cartpole&project=robooh&scene=cartpole` |
 | 机械臂抓取 | `/sim-host.html?build=builtin_arm101_pick&project=robooh&scene=arm101_pick` |
 | 双臂叠毛巾 | `/sim-host.html?build=builtin_arm101_fold&project=robooh&scene=arm101_fold` |
-| 跳跳 · 三足步态（导入之后才有，见下文） | `/sim-host.html?build=showcase_jumper_tripod&project=robooh_lab&scene=jumper_tripod` |
+| 跳跳 · 三足步态（导入之后才有，见下文） | `/sim-host.html?build=showcase_jumper_tripod&project=RoboSim&scene=jumper_tripod` |
 
 操作方式：先点一下仿真画面，它拿到焦点后按键才生效。
 
@@ -213,13 +213,13 @@ ROBOOH_PYTHON="uv run --project server python" pnpm sim:builtins
 「跳跳 · 三足步态」不是手写的：它是 mjrl-lab 仓库里真有的任务 `jumper.tripod`（跳跳是一台 22 自由度的螃蟹机器人），带一个真用 PPO 练出来的策略。后端用 mjswan 的 Builder 把任务的配置（观测、指令、动作、终止条件、随机化、执行器规律）逐项追踪成 ONNX，写成场景包；策略是训练时随检查点导出的那一份。构建在任务自己的环境里进行，后端进程不导入 mjswan、mjlab 或 torch。
 
 ```bash
-python -m robooh_lab.sim.showcase \
+python -m RoboSim.sim.showcase \
   --policy <训练目录>/logs/jumper/jumper.tripod/<时间戳>/<时间戳>.onnx \
   --step 9498 --num-envs 64 --device cpu
 pnpm sim:builtins
 ```
 
-仓库和解释器取自 `robooh.toml` 的 `toolchains.mjrl`（一个 conda 环境加仓库根目录），也可以用 `--python`、`--repo` 指定。`--step` 是 `model_<step>.pt` 里的那个数，等几个数只是记在策略旁边的来源信息。
+仓库和解释器取自 `RoboSim.toml` 的 `toolchains.mjrl`（一个 conda 环境加仓库根目录），也可以用 `--python`、`--repo` 指定。`--step` 是 `model_<step>.pt` 里的那个数，等几个数只是记在策略旁边的来源信息。
 
 场景包**按训练时的样子**驱动机器人，这是构建完读回来核对过的，不合格就拒绝构建：
 
@@ -265,13 +265,13 @@ pnpm sim:builtins
 ```
 assets/            场景的源文件：MJCF 模型（倒立摆、机械臂）
 server/            后端（Python）
-  src/robooh_lab/
+  src/RoboSim/
     platform/      能力声明、环境与显卡探测、各工具链的探针
     jobs/          作业系统与各工具链的执行器（LeRobot、mjlab、mjrl-lab）
     sim/           场景包：格式写入器、ONNX 写入器、内置场景、从任务构建回放场景包
     checkpoints/   跨作业的检查点：找到、说明能不能回放
     api/           HTTP 接口：系统、能力、作业、检查点、场景包；没做的如实回答 501
-    lab.py / app.py / cli.py   把各服务装配成一个后端、HTTP 服务、命令行 `robooh-lab`
+    lab.py / app.py / cli.py   把各服务装配成一个后端、HTTP 服务、命令行 `RoboSim`
     metrics/       训练日志与 TFRecord 的解析
   tests/
 web/               前端（TypeScript + React）
@@ -286,7 +286,7 @@ docs/              设计评审与设计文档
 ## 已知限制
 
 - **VLA（SmolVLA 这类）不能在浏览器里回放。** 引擎的策略接口只接受「状态向量 → ONNX → 关节动作」，没有图像和语言输入；LeRobot 也不提供 SmolVLA 的 ONNX 导出。微调后的 VLA 要在服务器或真机上评测。
-- **huggingface.co 在部分网络下不可达。** 镜像地址在配置里指定（`robooh.toml` 的训练设置，`robooh.example.toml` 有说明），训练任务会带着它启动。
+- **huggingface.co 在部分网络下不可达。** 镜像地址在配置里指定（`RoboSim.toml` 的训练设置，`RoboSim.example.toml` 有说明），训练任务会带着它启动。
 - **倒立摆按了方向键，小车先有大约半秒看不出在动。** 这是倒立摆的本性：要先往后坐一点，让杆朝要去的那边倾过去，然后追上去。之后它会走过去并停在那里。「推一下」是另一种操作：一个真实的冲击，控制器会自己稳回来。
 - **mjswan 的几条行为只有跑起来才看得到**，例如命令项的向量宽度必须恰好等于动作项驱动的关节数，否则整个动作项被静默跳过；策略不说自己驱动哪些关节，执行器的力矩规律就不会被追踪，而场景包照样能加载、能运行。这些都写在了测试和代码注释里。
 - **处理器上练出来的跳跳策略站得稳、走不好。** 跳跳的速度跟踪任务是对着 4096 个并行环境调的；在这台 32 核机器上，处理器后端 4096 个环境每次迭代要 36 秒、峰值内存 30 GB，Lab 于是默认用 64 个（每次 0.6 秒）。64 个环境练到近一万次迭代，平均奖励还在爬，速度跟踪误差却一直停在 0.4 米/秒上下——在浏览器里看，就是按住前进也几乎原地不动。要走好，得有 NVIDIA 显卡走 mjlab 那条路。

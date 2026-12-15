@@ -15,8 +15,8 @@ from typing import Any
 
 import pytest
 
-from robooh_lab.settings import REPO_ROOT
-from robooh_lab.sim import builtin
+from RoboSim.settings import REPO_ROOT
+from RoboSim.sim import builtin
 
 SCENE_XML = REPO_ROOT / "assets" / "scenes" / "cartpole" / "scene.xml"
 POLICY_WEIGHTS = {"balance": builtin.CARTPOLE_WEIGHTS, "manual": builtin.CARTPOLE_MANUAL_WEIGHTS}

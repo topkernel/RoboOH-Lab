@@ -1,12 +1,12 @@
-"""`robooh-lab`: start the local service, or ask an assembled backend something from a shell.
+"""`RoboSim`: start the local service, or ask an assembled backend something from a shell.
 
-    robooh-lab serve              # the HTTP service on the configured host and port
-    robooh-lab capabilities       # probe this machine and print what it can do
-    robooh-lab tasks              # which reinforcement-learning tasks each backend knows
-    robooh-lab jobs               # the jobs on record
+    RoboSim serve              # the HTTP service on the configured host and port
+    RoboSim capabilities       # probe this machine and print what it can do
+    RoboSim tasks              # which reinforcement-learning tasks each backend knows
+    RoboSim jobs               # the jobs on record
 
-The configuration is `robooh.toml` at the repository's root (or `ROBOOH_LAB_CONFIG`), with
-environment variables above it (`ROBOOH_LAB__SERVER__PORT=8001`).
+The configuration is `RoboSim.toml` at the repository's root (or `RoboSim_CONFIG`), with
+environment variables above it (`RoboSim__SERVER__PORT=8001`).
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def serve(args: argparse.Namespace) -> int:
     shown = "localhost" if host in ("0.0.0.0", "::") else host
     print(f"RoboOH-Lab 后端：http://{shown}:{port}    接口说明：http://{shown}:{port}/docs", flush=True)
     if args.reload:
-        uvicorn.run("robooh_lab.app:create_app", factory=True, host=host, port=port, reload=True)
+        uvicorn.run("RoboSim.app:create_app", factory=True, host=host, port=port, reload=True)
     else:
         uvicorn.run(create_app(settings), host=host, port=port)
     return 0
@@ -72,7 +72,7 @@ async def _jobs() -> list[dict[str, Any]]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="robooh-lab", description="RoboOH-Lab 的本地后端")
+    parser = argparse.ArgumentParser(prog="RoboSim", description="RoboOH-Lab 的本地后端")
     commands = parser.add_subparsers(dest="command", required=True)
     served = commands.add_parser("serve", help="启动本地后端（HTTP）")
     served.add_argument("--host", help="监听地址（默认取配置）")

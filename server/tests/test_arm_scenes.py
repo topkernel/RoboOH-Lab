@@ -15,9 +15,9 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from arm_control import ArmController, load, needs_mujoco, start_home
-from robooh_lab.sim import arm_scenes, so101
-from robooh_lab.sim.builder import zip_files
-from robooh_lab.sim.onnx import decode_shape
+from RoboSim.sim import arm_scenes, so101
+from RoboSim.sim.builder import zip_files
+from RoboSim.sim.onnx import decode_shape
 
 ARM_BUNDLES = {"pick": arm_scenes.pick_build, "fold": arm_scenes.fold_build}
 IK = "robooh_ik"

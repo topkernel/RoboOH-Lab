@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from robooh_lab.events import SSE_HEARTBEAT, EventLog, parse_last_event_id, sse_frame
+from RoboSim.events import SSE_HEARTBEAT, EventLog, parse_last_event_id, sse_frame
 
 
 async def test_subscriber_replays_then_goes_live() -> None:

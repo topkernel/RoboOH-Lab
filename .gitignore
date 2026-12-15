@@ -224,7 +224,7 @@ __marimo__/
 
 # ---- RoboOH-Lab ----
 # Local configuration and runtime data
-robooh.toml
+RoboSim.toml
 data/
 # Front end
 web/node_modules/

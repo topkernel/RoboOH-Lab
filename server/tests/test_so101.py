@@ -13,7 +13,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from arm_control import ArmController, load, needs_mujoco, start_home
-from robooh_lab.sim import so101
+from RoboSim.sim import so101
 
 
 def bare_scene() -> str:

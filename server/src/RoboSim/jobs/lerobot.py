@@ -39,7 +39,7 @@ def wandb_args(mode: str) -> list[str]:
     return [
         f"--wandb.mode={mode.removeprefix('wandb_')}",
         "--wandb.enable=true",
-        "--wandb.project=robooh-lab",
+        "--wandb.project=RoboSim",
     ]
 
 

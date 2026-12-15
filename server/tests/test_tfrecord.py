@@ -10,7 +10,7 @@ from __future__ import annotations
 import struct
 from pathlib import Path
 
-from robooh_lab.metrics.tfrecord import canonical_tag, event_files, parse_event, read_scalars
+from RoboSim.metrics.tfrecord import canonical_tag, event_files, parse_event, read_scalars
 
 
 def _varint(value: int) -> bytes:

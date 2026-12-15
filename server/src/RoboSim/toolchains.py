@@ -104,8 +104,8 @@ class DisabledToolchain(Toolchain):
             ok=False,
             reason="未配置该工具链",
             fix=(
-                "在 robooh.toml 的 [toolchains.<name>] 中配置，"
-                "或设置环境变量 ROBOOH_LAB__TOOLCHAINS__<NAME>__KIND"
+                "在 RoboSim.toml 的 [toolchains.<name>] 中配置，"
+                "或设置环境变量 RoboSim__TOOLCHAINS__<NAME>__KIND"
             ),
         )
 

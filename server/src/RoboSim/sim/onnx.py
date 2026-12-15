@@ -117,9 +117,7 @@ def linear_tanh_model(*, input_name: str, output_name: str, weights: Sequence[Se
         + _bytes_field(12, _value_info(output_name, [1, cols]))
     )
     opset = _bytes_field(1, b"") + _varint_field(2, OPSET_VERSION)
-    return (
-        _varint_field(1, 8) + _bytes_field(2, b"robooh-lab") + _bytes_field(7, graph) + _bytes_field(8, opset)
-    )
+    return _varint_field(1, 8) + _bytes_field(2, b"RoboSim") + _bytes_field(7, graph) + _bytes_field(8, opset)
 
 
 def decode_shape(model: bytes) -> tuple[list[int], list[int]]:

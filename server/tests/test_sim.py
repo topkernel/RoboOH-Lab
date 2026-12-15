@@ -20,9 +20,9 @@ import pytest
 from pydantic import ValidationError
 
 from conftest import make_settings
-from robooh_lab.settings import REPO_ROOT
-from robooh_lab.sim import SimService, builtin
-from robooh_lab.sim.builder import (
+from RoboSim.settings import REPO_ROOT
+from RoboSim.sim import SimService, builtin
+from RoboSim.sim.builder import (
     MJCF_ASSET_SUFFIXES,
     document_summary,
     hold_document,
@@ -30,9 +30,9 @@ from robooh_lab.sim.builder import (
     read_manifest,
     zip_mjz,
 )
-from robooh_lab.sim.models import RoboohBuild, SceneMeta
-from robooh_lab.sim.onnx import decode_shape
-from robooh_lab.sim.service import SimError
+from RoboSim.sim.models import RoboohBuild, SceneMeta
+from RoboSim.sim.onnx import decode_shape
+from RoboSim.sim.service import SimError
 
 #: The action and command term classes mjswan 0.14.0 builds in.
 NATIVE_ACTION_TYPES = {

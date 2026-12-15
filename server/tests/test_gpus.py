@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from robooh_lab.platform.gpus import (
+from RoboSim.platform.gpus import (
     GpuInfo,
     apply_torch_names,
     primary_gpu,
@@ -84,7 +84,7 @@ def test_gpu_as_dict_round_trips(tmp_path, monkeypatch) -> None:
     import os
 
     monkeypatch.setattr(glob, "glob", lambda _pattern: [str(tmp_path / "card0"), str(tmp_path / "card1")])
-    monkeypatch.setattr("robooh_lab.platform.gpus._lspci_names", lambda: {})
+    monkeypatch.setattr("RoboSim.platform.gpus._lspci_names", lambda: {})
     monkeypatch.setattr(os.path, "realpath", lambda p: p)
     found = probe_amd()
     assert [(g.integrated, g.vram_gb) for g in found] == [(True, 2.0), (False, 20.0)]

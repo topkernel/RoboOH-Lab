@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from robooh_lab.jobs.lerobot import build_argv, hf_env, scan_checkpoints, wandb_args
-from robooh_lab.jobs.models import VlaTrainConfig
+from RoboSim.jobs.lerobot import build_argv, hf_env, scan_checkpoints, wandb_args
+from RoboSim.jobs.models import VlaTrainConfig
 
 
 def flag(argv: list[str], prefix: str) -> str:

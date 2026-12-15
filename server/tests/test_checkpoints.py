@@ -8,13 +8,13 @@ from pathlib import Path
 import pytest
 
 from conftest import make_capability_service, make_settings
-from robooh_lab.checkpoints import CheckpointService, checkpoint_id, parse_checkpoint_id
-from robooh_lab.jobs.manager import JobError, JobManager
-from robooh_lab.jobs.models import Job, JobKind, JobStatus, SimBuildConfig
-from robooh_lab.platform.capabilities import VLA_BROWSER_REPLAY_BLOCKERS
-from robooh_lab.settings import REPO_ROOT, ToolchainSettings
-from robooh_lab.sim.mjswan_build import SimBuildExecutor
-from robooh_lab.sim.service import SimService
+from RoboSim.checkpoints import CheckpointService, checkpoint_id, parse_checkpoint_id
+from RoboSim.jobs.manager import JobError, JobManager
+from RoboSim.jobs.models import Job, JobKind, JobStatus, SimBuildConfig
+from RoboSim.platform.capabilities import VLA_BROWSER_REPLAY_BLOCKERS
+from RoboSim.settings import REPO_ROOT, ToolchainSettings
+from RoboSim.sim.mjswan_build import SimBuildExecutor
+from RoboSim.sim.service import SimService
 
 
 def touch(path: Path, size: int = 16) -> Path:

@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from conftest import const, make_settings, status
-from robooh_lab.jobs.mjlab import (
+from RoboSim.jobs.mjlab import (
     MjlabParseState,
     MjlabTrainExecutor,
     build_stage_argv,
@@ -18,9 +18,9 @@ from robooh_lab.jobs.mjlab import (
     scan_run,
     stage_env,
 )
-from robooh_lab.jobs.models import JobPhase, RlTrainConfig
-from robooh_lab.settings import Settings, ToolchainSettings
-from robooh_lab.toolchains import Location, ToolchainRegistry
+from RoboSim.jobs.models import JobPhase, RlTrainConfig
+from RoboSim.settings import Settings, ToolchainSettings
+from RoboSim.toolchains import Location, ToolchainRegistry
 from test_tfrecord import event_bytes, record, write
 
 
@@ -186,7 +186,7 @@ def test_mjlab_run_scan_knows_the_export_the_runners_really_write(tmp_path: Path
 
 
 def test_job_progress_is_derived_from_the_configured_total() -> None:
-    from robooh_lab.jobs.models import Job, JobKind
+    from RoboSim.jobs.models import Job, JobKind
 
     job = Job(
         id="j", kind=JobKind.vla_train, paradigm="vla", title="t", created_at="now", config={"steps": 1000}

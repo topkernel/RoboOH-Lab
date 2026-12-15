@@ -11,8 +11,8 @@ import math
 
 import pytest
 
-from robooh_lab.sim import builtin
-from robooh_lab.sim.onnx import decode_shape, linear_tanh_model
+from RoboSim.sim import builtin
+from RoboSim.sim.onnx import decode_shape, linear_tanh_model
 
 
 def expected_action(policy_id: str, obs: list[float]) -> float:
