@@ -1,5 +1,5 @@
 /**
- * The course the lab serves — 《RoboOH 具身智能实战》, 15 lessons in 8 modules — and the tree the
+ * The course the lab serves — 《具身智能实战》, 15 lessons in 8 modules — and the tree the
  * workbench's sidebar grows into: by lesson, by paradigm, by body, by model, by scene.
  *
  * The lessons are the course's own outline. Which scene sits under which lesson and which
@@ -56,7 +56,7 @@ export interface Module {
   lessons: Lesson[]
 }
 
-export const COURSE_TITLE = 'RoboOH 具身智能实战'
+export const COURSE_TITLE = '具身智能实战'
 
 export const MODULES: Module[] = [
   {
