@@ -316,7 +316,7 @@ def test_the_event_stream_replays_and_then_follows(tmp_path: Path) -> None:
         assert client.get("/api/jobs/nope/stream").status_code == 404
 
 
-# -- scenes ---------------------------------------------------------------
+# -- checkpoints, replay, scenes ---------------------------------------------------------------
 
 
 def test_scene_bundles_are_listed_and_served_at_their_base_path(tmp_path: Path) -> None:
@@ -339,8 +339,51 @@ def test_scene_bundles_are_listed_and_served_at_their_base_path(tmp_path: Path) 
         assert manifest.headers["content-type"].startswith("application/json")
         assert "scene.mjz" in manifest.text
         assert client.get("/sim/builtin_cartpole/robooh.json").json()["id"] == "builtin_cartpole"
-        assert client.get("/sim/nowhere/manifest.json").status_code == 404
+        missing = client.get("/sim/nowhere/manifest.json")
+        assert missing.status_code == 404 and missing.json()["error"] == "not_found"
         assert client.get("/api/sim/endpoints").json() == {"endpoints": []}
+
+
+# -- what is not built --------------------------------------------------------------------------
+
+
+def test_what_is_not_built_says_so(tmp_path: Path) -> None:
+    with client_for(tmp_path) as client:
+        for path in (
+            "/api/datasets",
+            "/api/evaluations",
+            "/api/rua/tools",
+            "/api/ros-bridge",
+            "/api/wma",
+            "/api/remote/train",
+            "/api/rua/session",
+        ):
+            answer = client.get(path)
+            assert answer.status_code == 501, path
+            said = answer.json()
+            assert said["error"] == "not_implemented"
+            assert "还没做" in said["reason"] and said["fix"]
+        assert client.post("/api/datasets", json={}).status_code == 501
+        assert client.delete("/api/datasets/one").status_code == 501
+        nowhere = client.get("/api/nowhere")
+        assert nowhere.status_code == 404 and nowhere.json()["error"] == "not_found"
+        # The framework's own refusals, in the same shape: a path that is one, asked with a method
+        # it does not take, and an address no route has.
+        wrong = client.put("/api/system/info")
+        assert wrong.status_code == 405 and wrong.headers["allow"] == "GET"
+        assert wrong.json() == {
+            "error": "method_not_allowed",
+            "reason": "/api/system/info 不接受 PUT；接受：GET",
+        }
+        delete = client.delete("/api/jobs")
+        assert delete.status_code == 405 and delete.headers["allow"] == "GET, POST"
+        # Outside `/api`, where this route does not answer, the framework's own 405 comes through.
+        document = client.put("/docs")
+        assert document.status_code == 405 and document.headers["allow"] == "GET"
+        assert document.json()["reason"] == "/docs 不接受 PUT；接受：GET"
+        elsewhere = client.get("/nowhere")
+        assert elsewhere.status_code == 404
+        assert elsewhere.json() == {"error": "not_found", "reason": "没有这个地址：/nowhere"}
 
 
 # -- the command line ---------------------------------------------------------------------------
