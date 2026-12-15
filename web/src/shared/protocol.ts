@@ -193,6 +193,8 @@ export interface SimState {
    * null while the episode goes on.
    */
   frozen_by: string | null
+  /** Whether the scene's built-in demonstration is switched on; off again from a load. */
+  demo: boolean
 }
 
 export interface EpisodeResult {

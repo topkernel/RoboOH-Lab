@@ -1731,6 +1731,7 @@ export class SimHost {
       real_time_factor: Math.round(this.realTimeFactor * 100) / 100,
       active_terminations: state.mdp.terminations.filter((term) => term.active).map((term) => term.name),
       frozen_by: state.mdp.frozenBy?.term ?? null,
+      demo: this.script !== null || this.demo !== null,
     }
     this.transport.emit({ type: 'state', ...payload })
   }

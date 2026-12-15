@@ -68,7 +68,6 @@ export function SimBench() {
   const [builds, setBuilds] = useState<BuildMeta[] | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [chosen, setChosen] = useState<SceneRef | null>(null)
-  const [demo, setDemo] = useState(false)
   const [entries, setEntries] = useState<Entry[]>([])
   const [asked, setAsked] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -124,6 +123,9 @@ export function SimBench() {
   )
   const loaded = client.loaded
   const state = client.state
+  // Whether the demonstration is on is the Sim Host's word, as its telemetry says, not the
+  // toggle's: a scene without one cannot be switched on, whatever was asked of it.
+  const demo = state?.demo ?? false
   const ended = client.lastEnd
   const scene = chosen?.scene ?? null
   // The scene in the viewport, as of the latest drawing: for what runs after a wait.
@@ -138,7 +140,6 @@ export function SimBench() {
 
   const open = (ref: SceneRef, policyId?: string): void => {
     setChosen(ref)
-    setDemo(false)
     setEntries([])
     setAsked(null)
     setOwn(null)
@@ -381,6 +382,7 @@ export function SimBench() {
     running,
     held: held !== null,
     internals,
+    demo,
     panels: [...(commandOpen ? (['command'] as const) : []), ...(dock === 'flow' || dock === 'keys' ? ([dock] as const) : []), ...(dock === 'scene' && selection?.kind === 'scene' ? (['scene'] as const) : [])],
     steps: state?.episode_steps ?? 0,
     edits: loaded?.edits.length ?? 0,
@@ -403,6 +405,7 @@ export function SimBench() {
     if (doing.policy !== undefined && !where?.policies.some((policy) => policy.id === doing.policy)) {
       return `「${where?.name ?? doing.scene}」这个场景里没有 id 为「${doing.policy}」的策略`
     }
+    if (doing.demo && !where?.demo) return `「${where?.name ?? doing.scene}」这个场景没有自带演示`
     if (doing.instruction !== undefined) {
       const plan = presets.find((own) => own.instruction === doing.instruction)
       if (!plan) return `Lab 里还没有「${doing.instruction}」这句指令对应的计划`
@@ -436,6 +439,8 @@ export function SimBench() {
     }
     // Nothing else the step says is done where the scene it is in did not come up.
     if (!up) return
+    // Asked for, not taken as done: a step that expects it waits for the Sim Host to say so.
+    if (doing.demo !== undefined) client.send({ type: 'demo', enabled: doing.demo })
     if (doing.panel === 'command') showCommand()
     else if (doing.panel === 'scene') showScenePanel(ref)
     else if (doing.panel) showDock(doing.panel)
@@ -555,10 +560,7 @@ export function SimBench() {
               type="button"
               className={`btn-toggle${demo ? ' is-on' : ''}`}
               aria-pressed={demo}
-              onClick={() => {
-                client.send({ type: 'demo', enabled: !demo })
-                setDemo(!demo)
-              }}
+              onClick={() => client.send({ type: 'demo', enabled: !demo })}
             >
               演示模式
             </button>

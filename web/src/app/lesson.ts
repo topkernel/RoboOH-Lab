@@ -27,6 +27,8 @@ export interface Do {
   scene?: string
   /** The policy to put in the scene's slot, by its id. */
   policy?: string
+  /** Switch the scene's built-in demonstration on, or off. */
+  demo?: boolean
   /** A panel to bring up. */
   panel?: Panel
   /** Open the panel over the viewport, or close it. */
@@ -43,6 +45,8 @@ export interface Do {
 export interface Expect {
   scene?: string
   policy?: string
+  /** The scene's built-in demonstration is on, or off. */
+  demo?: boolean
   /** An episode ended this way — by the name of its termination — since the step began. */
   endedBy?: string
   /** The picture is held on an episode's last frame. */
@@ -120,6 +124,8 @@ export interface Facts {
   held: boolean
   internals: boolean
   panels: Panel[]
+  /** Whether the scene's built-in demonstration is on. */
+  demo: boolean
   steps: number
   edits: number
   /** How many instructions were run, episodes ended and keys used since the page opened. */
@@ -141,6 +147,7 @@ export function unmet(expect: Expect, now: Facts, since: Facts): (keyof Expect)[
   const out: (keyof Expect)[] = []
   if (expect.scene !== undefined && !isScene(expect.scene, now.scene)) out.push('scene')
   if (expect.policy !== undefined && now.policy !== expect.policy) out.push('policy')
+  if (expect.demo !== undefined && now.demo !== expect.demo) out.push('demo')
   if (expect.endedBy !== undefined && !(now.ends > since.ends && now.ended === expect.endedBy)) out.push('endedBy')
   if (expect.held !== undefined && now.held !== expect.held) out.push('held')
   if (expect.running !== undefined && now.running !== expect.running) out.push('running')
@@ -173,6 +180,7 @@ export function doLabels(doing: Do, names: Names): string[] {
   const out: string[] = []
   if (doing.scene !== undefined) out.push(`打开「${names.scene(doing.scene) ?? doing.scene}」`)
   if (doing.policy !== undefined) out.push(`换上策略「${names.policy(doing.policy) ?? doing.policy}」`)
+  if (doing.demo !== undefined) out.push(doing.demo ? '打开演示模式' : '关闭演示模式')
   if (doing.panel !== undefined) out.push(`打开「${PANEL_NAME[doing.panel]}」面板`)
   if (doing.internals !== undefined) out.push(doing.internals ? '打开看内部' : '收起看内部')
   if (doing.reset) out.push('重置')
@@ -188,6 +196,7 @@ export function observed(expect: Expect, now: Facts, names: Names): string[] {
   const out: string[] = []
   if (expect.scene !== undefined) out.push(`视口里是${quote(expect.scene, names.scene)}`)
   if (expect.policy !== undefined) out.push(`策略是${quote(expect.policy, names.policy)}`)
+  if (expect.demo !== undefined) out.push(expect.demo ? '演示模式开着' : '演示模式关着')
   if (expect.endedBy !== undefined) out.push(`回合由「${names.termination(expect.endedBy)}」结束`)
   if (expect.held !== undefined) out.push(expect.held ? '画面停在最后一帧' : '画面没有停在回合末尾')
   if (expect.running !== undefined) out.push(expect.running ? '仿真在运行' : '仿真没在运行')
@@ -209,6 +218,9 @@ export function waiting(expect: Expect, lacks: (keyof Expect)[], names: Names): 
       case 'scene':
       case 'policy':
         out.push(`${key === 'scene' ? '视口里是' : '策略是'}${quote(want as string, key === 'scene' ? names.scene : names.policy)}`)
+        break
+      case 'demo':
+        out.push(want ? '演示模式打开' : '演示模式关闭')
         break
       case 'endedBy':
         out.push(`一个回合由「${names.termination(want as string)}」结束`)
@@ -252,10 +264,11 @@ const SHAPE: Record<Kind, { takes: (value: unknown) => boolean; says: string }> 
   panel: { takes: (value): value is Panel => typeof value === 'string' && value in PANEL_NAME, says: 'command、flow、scene、keys 之一' },
 }
 
-const DO: Record<keyof Do, Kind> = { scene: 'text', policy: 'text', panel: 'panel', internals: 'flag', reset: 'flag', play: 'flag', instruction: 'text' }
+const DO: Record<keyof Do, Kind> = { scene: 'text', policy: 'text', demo: 'flag', panel: 'panel', internals: 'flag', reset: 'flag', play: 'flag', instruction: 'text' }
 const EXPECT: Record<keyof Expect, Kind> = {
   scene: 'text',
   policy: 'text',
+  demo: 'flag',
   endedBy: 'text',
   held: 'flag',
   running: 'flag',
