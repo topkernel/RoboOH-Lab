@@ -35,6 +35,8 @@ export class SimClient {
    *  a lesson's experiment asks of a step is asked of these, not of what the page did. */
   typings = 0
   ends = 0
+  /** How many times the Sim Host has said a scene is loaded since the page opened. */
+  loads = 0
   /** Whether the Sim Host's panel over the viewport is open, by whichever hand it was opened. */
   internalsOpen = false
   revision = 0
@@ -79,9 +81,13 @@ export class SimClient {
         this.backend = message.connected
         break
       case 'loaded':
+        this.loads += 1
         this.loaded = message
         this.lastEnd = null
         this.error = null
+        // What was said of the scene before is not said of this one. Its first telemetry follows
+        // within a moment; until then nothing is held, running or demonstrated.
+        this.state = null
         break
       case 'state':
         this.state = message
@@ -153,8 +159,10 @@ export class SimClient {
    * waits on this, so that it does not act in the scene that was there before.
    */
   settled(scene: { build_id: string; scene_id: string }, timeout_ms = 90000): Promise<boolean> {
-    const shown = (): boolean => this.loaded?.build_id === scene.build_id && this.loaded?.scene_id === scene.scene_id
-    if (shown()) return Promise.resolve(true)
+    // Only a "loaded" that comes after the asking says the scene asked for is up. One already
+    // there says nothing: the same scene may be asked for again, and is not up until again.
+    const asked = this.loads
+    const shown = (): boolean => this.loads > asked && this.loaded?.build_id === scene.build_id && this.loaded?.scene_id === scene.scene_id
     // An error that was already there is not this load's refusal.
     const before = this.error
     return new Promise((resolve) => {
@@ -171,6 +179,26 @@ export class SimClient {
           return
         }
         if (!shown()) return
+        window.clearTimeout(timer)
+        stop()
+        resolve(true)
+      })
+    })
+  }
+
+  /**
+   * Resolves once the Sim Host's telemetry says `so` of the scene in the viewport, or once
+   * `timeout_ms` has passed without its saying it: false where it never did.
+   */
+  when(so: (state: SimState | null) => boolean, timeout_ms: number): Promise<boolean> {
+    if (so(this.state)) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        stop()
+        resolve(false)
+      }, timeout_ms)
+      const stop = this.subscribe(() => {
+        if (!so(this.state)) return
         window.clearTimeout(timer)
         stop()
         resolve(true)

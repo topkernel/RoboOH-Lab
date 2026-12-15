@@ -229,11 +229,19 @@ export function SimBench() {
     setRuns((count) => count + 1)
     setEntries([])
     setAsked(plan.instruction)
+    // A plan begins with a new episode — and the reset is not taken as done by the clock. It
+    // lands on the Sim Host's next frame, later on a slow machine; a move that straddles it is
+    // taken there for the end of the episode, which stops the simulation. So the telemetry is
+    // waited for to name another episode, and then to say the simulation runs.
+    if (client.state === null) await client.when((state) => state !== null, 10000)
+    const episode = client.state?.episode ?? null
+    // Left standing still, it would take the reset standing still too: it is set going first.
+    if (client.state !== null && client.state.phase !== 'running') client.send({ type: 'play' })
     client.send({ type: 'reset' })
-    await new Promise((done) => setTimeout(done, 400))
+    await client.when((state) => state !== null && state.episode !== episode, 10000)
     // A plan needs the simulation running; a person may have left it paused.
-    if (client.state?.phase === 'paused') client.send({ type: 'play' })
-    await new Promise((done) => setTimeout(done, 200))
+    if (client.state?.phase !== 'running') client.send({ type: 'play' })
+    await client.when((state) => state?.phase === 'running', 5000)
     try {
       await plan.run({
         call: async (name, args) => {
@@ -414,15 +422,20 @@ export function SimBench() {
     // The scene the step is in: the one it opens, or else the one in the viewport — read as of
     // this moment, not as of the click that started this function.
     let ref = chosenRef.current
+    let up = true
     if (doing.scene !== undefined) {
       ref = sceneCalled(doing.scene)
       if (ref) {
         open(ref, doing.policy)
-        await client.settled({ build_id: ref.build.id, scene_id: ref.scene.id })
+        up = await client.settled({ build_id: ref.build.id, scene_id: ref.scene.id })
       }
     } else if (doing.policy !== undefined && ref) {
+      // Another policy is the scene loaded again: waited for as a scene is.
       client.load({ build_id: ref.build.id, project_id: ref.scene.project_id, scene_id: ref.scene.id, policy_id: doing.policy })
+      up = await client.settled({ build_id: ref.build.id, scene_id: ref.scene.id })
     }
+    // Nothing else the step says is done where the scene it is in did not come up.
+    if (!up) return
     if (doing.panel === 'command') showCommand()
     else if (doing.panel === 'scene') showScenePanel(ref)
     else if (doing.panel) showDock(doing.panel)
