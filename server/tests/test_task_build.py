@@ -633,11 +633,11 @@ async def test_the_replay_job_builds_the_checkpoint_in_its_task(
     }
     sim: SimService = executor.sim
     saved = json.loads((sim.build_dir("build_1") / "robooh.json").read_text(encoding="utf-8"))
-    assert saved["name"] == "回放 · 强化学习 · jumper.tripod · 第 150 步"
+    assert saved["name"] == "回放 · 强化学习 · jumper.tripod · 迭代 150"
     scene = saved["scenes"][0]
     assert scene["category"] == "RL 运控" and scene["robot"] == JUMPER["name"]
     assert scene["classification"] == {"lessons": [], "paradigms": ["rl"], "body": JUMPER}
-    assert scene["policies"][0]["name"] == "第 150 步"
+    assert scene["policies"][0]["name"] == "迭代 150"
     assert scene["policies"][0]["source"] == {
         **scene["policies"][0]["source"],
         "kind": "checkpoint",

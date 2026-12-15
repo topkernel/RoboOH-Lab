@@ -178,11 +178,11 @@ ROBOOH_PYTHON="uv run --project server python" pnpm sim:builtins
 ```bash
 python -m robooh_lab.sim.showcase \
   --policy <训练目录>/logs/jumper/jumper.tripod/<时间戳>/<时间戳>.onnx \
-  --step 9499 --iterations 9498 --num-envs 64 --device cpu
+  --step 9498 --num-envs 64 --device cpu
 pnpm sim:builtins
 ```
 
-仓库和解释器取自 `robooh.toml` 的 `toolchains.mjrl`（一个 conda 环境加仓库根目录），也可以用 `--python`、`--repo` 指定。`--step` 等几个数只是记在策略旁边的来源信息。
+仓库和解释器取自 `robooh.toml` 的 `toolchains.mjrl`（一个 conda 环境加仓库根目录），也可以用 `--python`、`--repo` 指定。`--step` 是 `model_<step>.pt` 里的那个数，等几个数只是记在策略旁边的来源信息。
 
 场景包**按训练时的样子**驱动机器人，这是构建完读回来核对过的，不合格就拒绝构建：
 
@@ -193,7 +193,7 @@ pnpm sim:builtins
 
 策略面板把这几件事连同它看到什么、输出什么、随机了什么一起写出来；Builder 构建时说过的话也原样留在场景面板里。
 
-**这个策略练到了哪一步，面板上如实写着。** 它是在处理器上用 64 个并行环境练到第 9499 次迭代的：站得很稳，一回合 20 秒不摔；但按住前进几乎原地不动，跟不上速度指令。这是训练的问题，不是回放的问题——任务是对着 4096 个并行环境调的（见「已知限制」）。
+**这个策略练到了哪一步，面板上如实写着。** 它是在处理器上用 64 个并行环境练到迭代 9498 的（先后 1500 次加续训 8000 次）：站得很稳，一回合 20 秒不摔；但按住前进几乎原地不动，跟不上速度指令。这是训练的问题，不是回放的问题——任务是对着 4096 个并行环境调的（见「已知限制」）。
 
 ### 在真实浏览器里验证过的
 

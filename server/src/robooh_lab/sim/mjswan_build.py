@@ -77,16 +77,20 @@ class SimBuildExecutor(Executor):
             repo = project.expanduser() if project else None
             if repo is None:
                 raise PlanError("toolchains.mjrl 没有指向 mjrl-lab 仓库：设置 project 为仓库根目录")
+        # A reinforcement-learning checkpoint is saved after a learning iteration — `model_150.pt`
+        # is iteration 150 — and rsl_rl, the file and the contract panel all call it that; it is
+        # not a step of the environment, of which there are thousands to an iteration.
+        named = f"迭代 {checkpoint.step}" if checkpoint.paradigm == "rl" else f"第 {checkpoint.step} 步"
         return (
             TaskImport(
                 build_id=build_id,
-                name=f"回放 · {checkpoint.job_title} · 第 {checkpoint.step} 步",
+                name=f"回放 · {checkpoint.job_title} · {named}",
                 description="由训练检查点构建的浏览器回放场景包。",
                 task=task,
                 repo=repo,
                 policy=Path(checkpoint.onnx),
-                policy_name=f"第 {checkpoint.step} 步",
-                policy_summary="训练途中在这一步存下的策略，原样导出。",
+                policy_name=named,
+                policy_summary="训练途中在这时存下的策略，原样导出。",
                 policy_source={
                     "kind": "checkpoint",
                     "job_id": checkpoint.job_id,

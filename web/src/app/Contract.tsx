@@ -142,8 +142,9 @@ export function Contract({ policy }: { policy: PolicyMeta }) {
   const events = list(contract.events)
   const source = policy.source
   const facts = [
-    source.step !== undefined ? `第 ${text(source.step)} 次迭代` : '',
-    source.iterations ? `训练了 ${text(source.iterations)} 次` : '',
+    // A policy's step is the iteration its checkpoint was saved after: `model_9498.pt` is iteration 9498.
+    source.step !== undefined ? `迭代 ${text(source.step)}` : '',
+    source.iterations ? `共 ${text(source.iterations)} 次迭代` : '',
     source.num_envs ? `${text(source.num_envs)} 个并行环境` : '',
     text(source.device),
   ].filter(Boolean)

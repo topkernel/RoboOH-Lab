@@ -167,7 +167,7 @@ async def test_a_replay_is_built_where_its_checkpoint_was_trained(tmp_path: Path
     request, toolchain = await build.resolve("b1", SimBuildConfig(checkpoint_id="rl_cpu-50"))
     assert toolchain == "mjrl" and request.repo == checkout
     assert request.task == "jumper.tripod" and request.policy == trained
-    assert request.policy_name == "第 50 步" and request.policy_source["backend"] == "cpu"
+    assert request.policy_name == "迭代 50" and request.policy_source["backend"] == "cpu"
     request, toolchain = await build.resolve("b2", SimBuildConfig(checkpoint_id="rl_gpu-50"))
     assert toolchain == "mjlab" and request.repo is None
     assert request.policy_source["backend"] == "gpu"

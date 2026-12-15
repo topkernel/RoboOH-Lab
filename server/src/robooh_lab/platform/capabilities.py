@@ -151,7 +151,7 @@ def recommend_rl_cpu() -> dict[str, Any]:
     1024 at 8.4 s, the task's own default of 4096 at 36 s and 30 GB of memory — which is why a
     processor trains 64. What 64 gives: by the hundredth iteration the robot stands through a
     whole episode (20 s, upright 0.99, never falling); the mean reward keeps climbing for a
-    long while (-4 at 300, 27 at 1500, 37 at 9500) while the velocity error barely moves (0.4
+    long while (-4 at 300, 27 at 1500, 37 at 9498) while the velocity error barely moves (0.4
     m/s, against commands within ±0.5). At nine and a half thousand it still does not walk: the
     policy was seen in the browser standing its ground under a forward command."""
     return {

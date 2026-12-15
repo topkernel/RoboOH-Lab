@@ -8,7 +8,7 @@ policy; every checkpoint save exports the ONNX it needs.
 
 The command imports one:
 
-    python -m robooh_lab.sim.showcase --policy <run>/2026-01-01_12-00-00.onnx --step 9499
+    python -m robooh_lab.sim.showcase --policy <run>/2026-01-01_12-00-00.onnx --step 9498
 
 and `pnpm sim:builtins` then serves it with the other scenes. Where the repository and its
 environment are comes from the `mjrl` toolchain (settings `toolchains.mjrl`: a conda environment
@@ -64,7 +64,7 @@ DESCRIPTION = (
 #: The run whose policy this scene ships with, and what that policy was seen doing
 #: (2026-12-14: in the page, and in the run's own curves). A policy from any other run has no
 #: such record, and the page says so rather than repeating this of it.
-SEEN = {"num_envs": 64, "step": 9499}
+SEEN = {"num_envs": 64, "step": 9498}
 HOW_IT_DOES = (
     "练到这一步，它站得很稳：一回合 20 秒不摔，没有指令时也不动。但它跟不上速度指令："
     "按住前进，它几乎原地不动。这不是回放的问题，是训练的问题——这个任务是对着 4096 个并行环境调的，"
@@ -102,7 +102,7 @@ def jumper_tripod(*, python: str | None, repo: Path | None, policy: Path | None,
         repo=repo,
         policy=policy,
         python=python,
-        policy_name=f"PPO · 第 {step} 次迭代" if step else "PPO",
+        policy_name=f"PPO · 迭代 {step}" if step else "PPO",
         policy_summary=_summary(told),
         policy_source={key: value for key, value in told.items() if value is not None},
         scene=SceneMeta(
@@ -154,8 +154,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--repo", type=Path, help="mjrl-lab 仓库的根目录（默认取 toolchains.mjrl 的 project）"
     )
-    parser.add_argument("--step", type=int, help="策略是第几次迭代的检查点")
-    parser.add_argument("--iterations", type=int, help="训练一共跑了多少次迭代")
+    parser.add_argument("--step", type=int, help="策略是哪一次迭代的检查点（model_<step>.pt 的那个数）")
+    parser.add_argument(
+        "--iterations", type=int, help="训练一共跑了多少次迭代（续训会重跑接上的那一次，说不准就别给）"
+    )
     parser.add_argument("--num-envs", type=int, help="训练时每次迭代的并行环境数")
     parser.add_argument("--device", help="训练用的设备，如 cpu")
     args = parser.parse_args(argv)
