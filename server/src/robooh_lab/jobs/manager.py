@@ -112,6 +112,10 @@ class JobManager:
             executor.capabilities = self.capabilities
             self._executors[executor.kind] = executor
 
+    def registered(self) -> list[Executor]:
+        """Every executor there is, by job kind: what `/api/jobs/schema` describes."""
+        return [self._executors[kind] for kind in sorted(self._executors, key=lambda kind: kind.value)]
+
     def executor_for(self, paradigm: str) -> Executor:
         """The executor for a `POST /api/jobs` paradigm ("vla" / "rl"), or the kind name itself."""
         kind = PARADIGM_BY_NAME.get(paradigm)

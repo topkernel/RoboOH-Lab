@@ -61,6 +61,19 @@ class RlTrainExecutor(Executor):
     def model(self) -> type[BaseModel]:
         return RlTrainConfig
 
+    def defaults(self) -> dict[str, Any]:
+        """What a job of each backend takes when its config says nothing — a form is filled from
+        this. On the processor, none of what only mjlab's script has is there (jobs/mjrl.py)."""
+        # `task` is chosen from the task list, so it has no default; it is built unvalidated.
+        processor = RlTrainConfig.model_construct(
+            task="", backend="cpu", num_envs=RL_CPU_NUM_ENVS, max_iterations=RL_CPU_MAX_ITERATIONS
+        )
+        return {
+            "gpu": RlTrainConfig.model_construct(task="", backend="gpu").model_dump(),
+            "cpu": processor.model_dump(exclude=set(MJLAB_ONLY)),
+            "mjlab_only": dict(MJLAB_ONLY),
+        }
+
     def title(self, config: dict[str, Any]) -> str:
         task = config.get("task", "")
         if config.get("backend") == "gpu":
