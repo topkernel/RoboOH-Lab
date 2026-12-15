@@ -60,7 +60,7 @@ export const COURSE_TITLE = '具身智能实战'
 
 export const MODULES: Module[] = [
   {
-    name: '模块一 导论',
+    name: '第一课 导论',
     lessons: [
       {
         number: 1,
@@ -73,7 +73,7 @@ export const MODULES: Module[] = [
     ],
   },
   {
-    name: '模块二 ROS 2',
+    name: '第二课 ROS 2',
     lessons: [
       {
         number: 2,
@@ -94,7 +94,7 @@ export const MODULES: Module[] = [
     ],
   },
   {
-    name: '模块三 数据与策略闭环',
+    name: '第三课 数据与策略闭环',
     lessons: [
       {
         number: 4,
@@ -115,7 +115,7 @@ export const MODULES: Module[] = [
     ],
   },
   {
-    name: '模块四 VLA',
+    name: '第四课 VLA',
     lessons: [
       {
         number: 6,
@@ -136,7 +136,7 @@ export const MODULES: Module[] = [
     ],
   },
   {
-    name: '模块五 世界动作模型',
+    name: '第五课 世界动作模型',
     lessons: [
       {
         number: 8,
@@ -157,7 +157,7 @@ export const MODULES: Module[] = [
     ],
   },
   {
-    name: '模块六 Agent 编排',
+    name: '第六课 Agent 编排',
     lessons: [
       {
         number: 10,
@@ -178,7 +178,7 @@ export const MODULES: Module[] = [
     ],
   },
   {
-    name: '模块七 RUA',
+    name: '第七课 RUA',
     lessons: [
       {
         number: 12,
@@ -199,7 +199,7 @@ export const MODULES: Module[] = [
     ],
   },
   {
-    name: '模块八 端侧部署与毕业设计',
+    name: '第八课 端侧部署与毕业设计',
     lessons: [
       {
         number: 14,
@@ -409,7 +409,7 @@ export function growTree(refs: SceneRef[]): TreeNode[] {
       label: COURSE_TITLE,
       icon: 'course',
       opened: true,
-      note: `${LESSONS.length} 讲 · ${MODULES.length} 个模块`,
+      note: `${LESSONS.length} 讲 · ${MODULES.length} 课`,
       children: MODULES.map((module, k): TreeNode => ({
         kind: 'branch',
         id: `module:${module.name}`,
