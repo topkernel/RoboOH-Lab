@@ -259,6 +259,8 @@ export class SimHost {
   private lastStateAt = 0
   /** True while a load is under way: the engine's counters move then, and mean nothing yet. */
   private loading = false
+  /** The engine's error already said over the viewport; it stays set until another scene loads. */
+  private engineError: string | null = null
   private lastMdpEpisode = -1
   private lastEpisodeTime = 0
   /** The engine's activity log as last read; it only grows at the back. */
@@ -640,11 +642,15 @@ export class SimHost {
       this.loaded.baseUrl === baseUrl &&
       this.loaded.projectId === project.id &&
       this.loaded.sceneId === sceneEntry.id
+    // Held at an episode's end when its policy is changed, the scene goes on with the new
+    // policy's first episode, as a scene newly loaded does; paused by hand, it stays paused.
+    const resume = sameScene && engine.getState().mdp.frozenBy != null
     this.status.show(`正在加载「${sceneEntry.name}」…`)
     try {
       if (sameScene) await engine.setPolicy(policyInput)
       else await engine.loadScene(sceneInput)
     } catch (error) {
+      this.engineError = engine.getState().error?.message ?? null
       this.status.failed(`「${sceneEntry.name}」没能加载`, reasonOf(error))
       throw new SimHostError(
         'load_failed',
@@ -665,7 +671,7 @@ export class SimHost {
     for (const control of sceneMeta?.controls ?? []) {
       if (control.jog || control.toggle) this.keyed.add(control.command)
     }
-    if (!sameScene) engine.play()
+    if (!sameScene || resume) engine.play()
     this.hideRays(policyInput)
 
     const state = engine.getState()
@@ -708,6 +714,8 @@ export class SimHost {
     if (this.resetReporting === 'engine') tracker.noteReset([])
     this.lastEpisodeTime = after.time
     this.activitySeen = after.activity.map(activityKey)
+    // Not news any more, if a policy the engine refused left one.
+    this.engineError = engine.getState().error?.message ?? null
     this.status.hide()
     this.transport.emit({ type: 'loaded', ...info })
     this.register()
@@ -741,7 +749,13 @@ export class SimHost {
       )
     }
     this.engine.subscribe((state) => {
-      if (state.error) this.status.failed('仿真出错', state.error.message)
+      // Said once. The engine keeps an error until another scene is loaded — a policy it
+      // refused, then another that runs, leaves it there — and a load under way reports what
+      // went wrong with it in words of its own.
+      if (state.error && !this.loading && state.error.message !== this.engineError) {
+        this.engineError = state.error.message
+        this.status.failed('仿真出错', state.error.message)
+      }
     })
     return this.engine
   }
