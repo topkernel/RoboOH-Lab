@@ -19,6 +19,7 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "marked": "^18.4.1",
     "mjswan": "0.14.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

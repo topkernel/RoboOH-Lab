@@ -8,8 +8,8 @@ import type { ReactNode } from 'react'
 import type { EpisodeEnd, LoadedInfo, OwnPolicy, SimState } from '../shared/protocol'
 import type { SceneMeta } from '../shared/scene'
 import { Contract, hasContract, physicsOf } from './Contract'
-import { LESSONS, paradigmName, type Lesson, type Standing, type TreeSelection } from './course'
-import { Close } from './icons'
+import { LESSONS, paradigmName, STANDING, type Lesson, type TreeSelection } from './course'
+import { Book, Close } from './icons'
 
 export type DockTab = 'flow' | 'scene' | 'keys'
 
@@ -163,8 +163,6 @@ export function FlowPanel({ scene, loaded, state, ended, onInternals, onClose }:
 
 // ── the scene, a lesson, a thing to come ───────────────────────────────────────────────────
 
-const STANDING: Record<Standing, string> = { done: '已经能做。', partly: '能做一部分。', not_begun: '还没开始。' }
-
 /** A person's own model in the policy slot, as the Sim Host read it off the file. */
 function OwnModel({ file }: { file: OwnPolicy }) {
   return (
@@ -211,10 +209,12 @@ interface DetailProps {
   edits: string[] | null
   onOpen(selection: TreeSelection): void
   onSelectLesson(lesson: Lesson | undefined): void
+  /** Open the lesson's text beside the viewport. */
+  onReadLesson(lesson: Lesson): void
   onClose(): void
 }
 
-export function DetailPanel({ selection, isShown, own, edits, onOpen, onSelectLesson, onClose }: DetailProps) {
+export function DetailPanel({ selection, isShown, own, edits, onOpen, onSelectLesson, onReadLesson, onClose }: DetailProps) {
   const sceneRef = selection?.kind === 'scene' ? selection.ref : null
   const scene = sceneRef?.scene ?? null
   const lesson = selection?.kind === 'lesson' ? selection.lesson : null
@@ -341,6 +341,9 @@ export function DetailPanel({ selection, isShown, own, edits, onOpen, onSelectLe
           </div>
           <Section title="在 Lab 里要能做的事">
             <p>{lesson.inLab}</p>
+            <button type="button" className="btn btn-run" onClick={() => onReadLesson(lesson)}>
+              <Book /> 读讲义
+            </button>
           </Section>
           <Section title="Lab 现状">
             <p>{STANDING[lesson.standing]}</p>

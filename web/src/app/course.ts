@@ -37,6 +37,9 @@ export type Bench = '仿真台' | '采集台' | '训练台' | '评测台' | '部
 /** How far the lab has got with a lesson. */
 export type Standing = 'done' | 'partly' | 'not_begun'
 
+/** How far the lab has got with a lesson, as a sentence. */
+export const STANDING: Record<Standing, string> = { done: '已经能做。', partly: '能做一部分。', not_begun: '还没开始。' }
+
 export interface Lesson {
   number: number
   title: string

@@ -166,6 +166,9 @@ importers:
 
   .:
     dependencies:
+      marked:
+        specifier: ^18.4.1
+        version: 18.4.1
       mjswan:
         specifier: 0.14.0
         version: 0.14.0(@types/react@19.3.3)
@@ -872,6 +875,11 @@ packages:
 
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
+
+  marked@18.4.1:
+    resolution: {integrity: sha512-t0LCLuEv9HH38OZDnLhwUQZ/bwCeg0tK8eY3ssZHKEtiYW0nS5CKWqwETSt/pP6OC46Zwa26S1m5bwbjKTJgPA==}
+    engines: {node: '>= 20'}
+    hasBin: true
 
   mjswan@0.14.0:
     resolution: {integrity: sha512-/8cYQZbYEJwx6IBxpZpOpvZvEVDKBcl5ENULOySV8UYy53VGLVpgX9PMetJZeeb9ArPsJy450nuc0x5z1cS0Wg==}
@@ -1706,6 +1714,8 @@ snapshots:
   lru-cache@5.1.1:
     dependencies:
       yallist: 3.1.1
+
+  marked@18.4.1: {}
 
   mjswan@0.14.0(@types/react@19.3.3):
     dependencies:

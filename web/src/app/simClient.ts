@@ -31,6 +31,10 @@ export class SimClient {
   error: SimError | null = null
   /** Whether a person has used the keys in the viewport yet. */
   typed = false
+  /** How many keys were used, episodes ended and instructions run since the page opened: what
+   *  a lesson's experiment asks of a step is asked of these, not of what the page did. */
+  typings = 0
+  ends = 0
   /** Whether the Sim Host's panel over the viewport is open, by whichever hand it was opened. */
   internalsOpen = false
   revision = 0
@@ -84,12 +88,14 @@ export class SimClient {
         break
       case 'episode_end':
         this.lastEnd = message
+        this.ends += 1
         break
       case 'error':
         this.error = { code: message.code, reason: message.reason, fix: message.fix }
         break
       case 'input':
         this.typed = true
+        this.typings += 1
         break
       case 'internals':
         this.internalsOpen = message.open
@@ -139,6 +145,37 @@ export class SimClient {
     void file
       .arrayBuffer()
       .then((bytes) => this.send({ type: 'load', build_id: '', project_id: null, scene_id: null, bundle_file: { name: file.name, bytes } }))
+  }
+
+  /**
+   * Resolves once the Sim Host says a scene is loaded — the one asked for — or once it says it
+   * cannot; false if it never does. A step of a lesson that opens a scene and then acts in it
+   * waits on this, so that it does not act in the scene that was there before.
+   */
+  settled(scene: { build_id: string; scene_id: string }, timeout_ms = 90000): Promise<boolean> {
+    const shown = (): boolean => this.loaded?.build_id === scene.build_id && this.loaded?.scene_id === scene.scene_id
+    if (shown()) return Promise.resolve(true)
+    // An error that was already there is not this load's refusal.
+    const before = this.error
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        stop()
+        resolve(false)
+      }, timeout_ms)
+      const stop = this.subscribe(() => {
+        // An error after the asking is the load having been refused.
+        if (this.error && this.error !== before) {
+          window.clearTimeout(timer)
+          stop()
+          resolve(false)
+          return
+        }
+        if (!shown()) return
+        window.clearTimeout(timer)
+        stop()
+        resolve(true)
+      })
+    })
   }
 
   /** Runs one of an agent's tools, and answers with what the Sim Host said of it. */

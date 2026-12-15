@@ -12,9 +12,12 @@ import type { PolicyFile } from '../shared/protocol'
 import { fetchBuilds, type BuildMeta } from './catalog'
 import { CommandPanel, describeResult, type Entry } from './CommandPanel'
 import { CourseTree } from './CourseTree'
-import { keyOf, type Bench, type SceneRef, type TreeSelection } from './course'
+import { keyOf, LESSONS, type Bench, type Lesson, type SceneRef, type TreeSelection } from './course'
 import { DetailPanel, FlowPanel, KeysPanel, type DockTab } from './Dock'
-import { Branch, Eye, File, FileUp, Keyboard, Maximize, Monitor, Next, PanelLeft, Pause, Play, Push, Reset, Sparkles, Stack } from './icons'
+import { Branch, Book, Eye, File, FileUp, Keyboard, Maximize, Monitor, Next, PanelLeft, Pause, Play, Push, Reset, Sparkles, Stack } from './icons'
+import type { Facts, Names, Step } from './lesson'
+import { LessonPane } from './LessonPane'
+import { keepProgress, keepReading, lessonTexts, readProgress, readReading, type Progress } from './lessons'
 import { presets } from './presets'
 import { SimClient } from './simClient'
 
@@ -26,13 +29,18 @@ const BENCHES: [Bench, string][] = [
   ['部署台', '把模型放到板子上'],
 ]
 
-type RailTab = DockTab | 'internals' | 'viewport'
+type RailTab = DockTab | 'internals' | 'viewport' | 'lesson'
+
+/** The panels on the viewport's left, which share the room with it. */
+type Left = 'tree' | 'lesson' | 'command'
+const LEFT: Left[] = ['tree', 'lesson', 'command']
 
 /** What the policy menu lists a person's own model as: it is not a policy the scene came with. */
 const OWN = '__own__'
 
 const RAIL: { tab: RailTab; label: string; title: string; icon: () => ReactNode }[] = [
   { tab: 'viewport', label: '仿真', title: '只看画面：收起两侧的面板', icon: Monitor },
+  { tab: 'lesson', label: '讲义', title: '读这一讲的讲义，照着它动手；还没有在读的一讲时，从第一讲读起', icon: Book },
   { tab: 'internals', label: '看内部', title: '画面里的数字、场景文件和正在运行的代码（快捷键 I）', icon: Eye },
   { tab: 'flow', label: '链路', title: '每个控制步里发生的事', icon: Branch },
   { tab: 'scene', label: '场景', title: '选中的场景、一讲，或一项还没接入的东西', icon: File },
@@ -48,6 +56,8 @@ const ROOMY = 1180
 const PICTURE_MIN = 460
 /** What "看内部" takes off the viewport's right when it is open. */
 const INTERNALS_WIDTH = 480
+/** What a lesson's reading pane takes on the viewport's left: about thirty characters a line. */
+const LESSON_WIDTH = 480
 
 export function SimBench() {
   const [client] = useState(() => new SimClient())
@@ -74,6 +84,18 @@ export function SimBench() {
   const ownInput = useRef<HTMLInputElement>(null)
   const bundleInput = useRef<HTMLInputElement>(null)
   const stage = useRef<HTMLElement>(null)
+  // The lesson being read, whether its pane is open, and what has been done of each lesson's
+  // experiment: kept from one visit to the next, as the tree's open branches are.
+  const [reading, setReading] = useState<number | null>(() => readReading())
+  const [lessonOpen, setLessonOpen] = useState(() => readReading() !== null)
+  const [progress, setProgress] = useState<Progress>(() => readProgress())
+  // How many instructions have been run from this page, and which step of a lesson ran the last
+  // one: its record is shown under that step.
+  const [runs, setRuns] = useState(0)
+  const [log, setLog] = useState<{ lab: number; step: number } | null>(null)
+
+  useEffect(() => keepProgress(progress), [progress])
+  useEffect(() => keepReading(reading), [reading])
 
   useEffect(() => {
     fetchBuilds()
@@ -118,6 +140,7 @@ export function SimBench() {
     setAsked(null)
     setOwn(null)
     picked.current = null
+    setLog(null)
     client.load({ build_id: ref.build.id, project_id: ref.scene.project_id, scene_id: ref.scene.id })
   }
 
@@ -159,18 +182,49 @@ export function SimBench() {
     // `open` acts on the client and the state setters, neither of which changes.
   }, [client.ready, chosen, loaded])
 
+  // Of the panels on the left, the one asked for longest ago gives way when they do not fit.
+  const latest = useRef<Record<Left, number>>({ tree: 2, lesson: 3, command: 1 })
+  const note = (which: Left): void => {
+    latest.current[which] = Math.max(...Object.values(latest.current)) + 1
+  }
+
+  // A lesson is read in its own pane beside the viewport: to select one is to open it there.
+  const read = (lesson: Lesson): void => {
+    note('lesson')
+    setSelectionId(keyOf({ kind: 'lesson', lesson }))
+    setSelection({ kind: 'lesson', lesson })
+    setReading(lesson.number)
+    setLessonOpen(true)
+    // The scene panel, were it telling of a lesson, would only repeat what the pane says now.
+    setDock((open) => (open === 'scene' ? null : open))
+  }
+
   const select = (picked: TreeSelection): void => {
+    if (picked.kind === 'lesson') {
+      read(picked.lesson)
+      return
+    }
     setSelectionId(keyOf(picked))
     setSelection(picked)
-    // A scene goes to the viewport; a lesson, or a thing still to come, is shown nowhere else.
+    // A scene goes to the viewport; a thing still to come is told of in the scene panel.
     if (picked.kind === 'scene') open(picked.ref)
     else showDock('scene')
   }
 
-  const run = async (index: number): Promise<void> => {
+  /** The plan an instruction is of, as the command panel matches one; −1 where there is none. */
+  const planIndex = (text: string): number => {
+    const wanted = text.replace(/[\s，。！？,.!?]/g, '')
+    return plans.findIndex((plan) => wanted.includes(plan.instruction.replace(/\s/g, '')))
+  }
+
+  // `from` is the step of a lesson's experiment that asked for the plan: its record is kept for
+  // that step, where it is shown again.
+  const run = async (index: number, from: { lab: number; step: number } | null = null): Promise<void> => {
     const plan = plans[index]
     if (!plan) return
     setBusy(true)
+    setLog(from)
+    setRuns((count) => count + 1)
     setEntries([])
     setAsked(plan.instruction)
     client.send({ type: 'reset' })
@@ -198,8 +252,7 @@ export function SimBench() {
   }
 
   const submit = (text: string): void => {
-    const wanted = text.replace(/[\s，。！？,.!?]/g, '')
-    const index = plans.findIndex((plan) => wanted.includes(plan.instruction.replace(/\s/g, '')))
+    const index = planIndex(text)
     if (index < 0) {
       setAsked(text)
       setEntries([
@@ -214,28 +267,46 @@ export function SimBench() {
   }
 
   const internals = client.internalsOpen
-  // The picture keeps its room, whatever is opened beside and over it. Measured after the layout
-  // and before it is drawn, so that it never shows narrow: where both left panels do not fit,
-  // the one asked for last stays; past that the command panel goes before the tree.
-  const latest = useRef<'tree' | 'command'>('tree')
+  // The picture keeps its room, whatever is opened beside and over it, and however the window
+  // is sized since. Measured after the layout and before it is drawn, so that it never shows
+  // narrow: where the panels on the left do not all fit, the one asked for longest ago gives
+  // way — but not a lesson that is the only one left: it has to be read, and the picture takes
+  // what remains.
+  const [sized, setSized] = useState(0)
+  useEffect(() => {
+    const again = (): void => setSized((count) => count + 1)
+    window.addEventListener('resize', again)
+    return () => window.removeEventListener('resize', again)
+  }, [])
   useLayoutEffect(() => {
     const picture = (stage.current?.clientWidth ?? Infinity) - (internals ? INTERNALS_WIDTH : 0)
     if (picture >= PICTURE_MIN) return
-    if (treeOpen && commandOpen) {
-      if (latest.current === 'tree') setCommandOpen(false)
-      else setTreeOpen(false)
-    } else if (commandOpen) setCommandOpen(false)
-    else if (treeOpen) setTreeOpen(false)
-  }, [dock, treeOpen, commandOpen, internals])
+    const open = LEFT.filter((which) => (which === 'tree' ? treeOpen : which === 'lesson' ? lessonOpen : commandOpen)).sort((a, b) => latest.current[a] - latest.current[b])
+    const first = open[0]
+    if (first === undefined || (first === 'lesson' && open.length === 1)) return
+    if (first === 'tree') setTreeOpen(false)
+    else if (first === 'lesson') setLessonOpen(false)
+    else setCommandOpen(false)
+  }, [dock, treeOpen, commandOpen, lessonOpen, internals, sized])
 
   const showTree = (): void => {
-    latest.current = 'tree'
+    note('tree')
     setTreeOpen(true)
   }
 
   const showCommand = (): void => {
-    latest.current = 'command'
+    note('command')
     setCommandOpen(true)
+  }
+
+  // The lesson read last, opened again; the first one where none was.
+  const showLesson = (): void => {
+    const lesson = LESSONS.find((own) => own.number === reading) ?? LESSONS[0]
+    if (!lesson) return
+    if (lesson.number === reading) {
+      note('lesson')
+      setLessonOpen(true)
+    } else read(lesson)
   }
 
   // The rail is one choice at a time, as a workbench's is: "看内部" or a docked panel.
@@ -253,6 +324,7 @@ export function SimBench() {
 
   const onlyViewport = (): void => {
     setTreeOpen(false)
+    setLessonOpen(false)
     setCommandOpen(false)
     setDock(null)
     client.internals(false)
@@ -274,8 +346,103 @@ export function SimBench() {
   }
   const push = features.includes('push') ? (scene?.push?.label ?? '推一下') : null
   const standing = state ? (held ? '停在最后一帧' : running ? '运行中' : '已暂停') : '还没有加载场景'
+  // ── a lesson's experiment: what its buttons do, and what counts as done ──────────────────
+
+  /** The scene a lesson names, by its id — `build/scene` where two share an id. */
+  const sceneCalled = (want: string): SceneRef | null => {
+    const cut = want.indexOf('/')
+    const build = cut < 0 ? null : want.slice(0, cut)
+    const id = cut < 0 ? want : want.slice(cut + 1)
+    return refs.find((ref) => ref.scene.id === id && (build === null || ref.build.id === build)) ?? null
+  }
+
+  // How the scenes, their policies and their terminations are named, for what a step says.
+  const names: Names = {
+    scene: (id) => sceneCalled(id)?.scene.name ?? null,
+    policy: (id) => (id === OWN ? '你自己的模型' : (scene?.policies.find((policy) => policy.id === id)?.name ?? null)),
+    termination: (id) => scene?.terminations[id] ?? id,
+  }
+
+  // What the Sim Host last said, as the steps of an experiment ask of it. All of it is its word.
+  const facts: Facts = {
+    scene: loaded ? { build: loaded.build_id, id: loaded.scene_id } : null,
+    policy: loaded?.policy_file ? OWN : (loaded?.policy_id ?? null),
+    running,
+    held: held !== null,
+    internals,
+    panels: [...(commandOpen ? (['command'] as const) : []), ...(dock === 'flow' || dock === 'keys' ? ([dock] as const) : [])],
+    steps: state?.episode_steps ?? 0,
+    edits: loaded?.edits.length ?? 0,
+    runs,
+    ends: client.ends,
+    typed: client.typings,
+    ended: client.lastEnd?.terminated_by ?? null,
+  }
+
+  /** Why a step's button cannot do what it says; null where it can. */
+  const cannot = (step: Step): string | null => {
+    const doing = step.do
+    if (!doing) return null
+    if (doing.scene !== undefined && !sceneCalled(doing.scene)) return `Lab 里没有 id 为「${doing.scene}」的场景`
+    // A policy, or an instruction, belongs to the scene the step opens where it opens one, and
+    // to the scene in the viewport where it does not.
+    const where = doing.scene !== undefined ? (sceneCalled(doing.scene)?.scene ?? null) : (chosen?.scene ?? null)
+    if (doing.policy !== undefined && !where?.policies.some((policy) => policy.id === doing.policy)) {
+      return `「${where?.name ?? doing.scene}」这个场景里没有 id 为「${doing.policy}」的策略`
+    }
+    if (doing.instruction !== undefined) {
+      const plan = presets.find((own) => own.instruction === doing.instruction)
+      if (!plan) return `Lab 里还没有「${doing.instruction}」这句指令对应的计划`
+      if (!plan.scenes.includes(where?.id ?? '')) {
+        const homes = refs.filter((ref) => plan.scenes.includes(ref.scene.id)).map((ref) => ref.scene.name)
+        return `「${doing.instruction}」是${homes.map((home) => `「${home}」`).join('、')}这个场景的指令：先打开它`
+      }
+    }
+    return null
+  }
+
+  // Does what a step's button says, in the order the button says it. A scene it opens is waited
+  // for, so that nothing is done in the scene that was there before.
+  const perform = async (lab: number, index: number, step: Step): Promise<void> => {
+    const doing = step.do
+    if (!doing) return
+    if (doing.scene !== undefined) {
+      const ref = sceneCalled(doing.scene)
+      if (ref) {
+        open(ref)
+        await client.settled({ build_id: ref.build.id, scene_id: ref.scene.id })
+      }
+    }
+    if (doing.policy !== undefined) loadPolicy(doing.policy)
+    if (doing.panel === 'command') showCommand()
+    else if (doing.panel) showDock(doing.panel)
+    if (doing.internals !== undefined) showInternals(doing.internals)
+    if (doing.reset) client.send({ type: 'reset' })
+    if (doing.play !== undefined) client.send({ type: doing.play ? 'play' : 'pause' })
+    if (doing.instruction !== undefined) {
+      const plan = planIndex(doing.instruction)
+      if (plan >= 0) await run(plan, { lab, step: index })
+    }
+  }
+
+  const mark = (lab: number, index: number, isDone: boolean): void => {
+    if (reading === null) return
+    const key = `${lab}:${index}`
+    setProgress((kept) => {
+      const had = kept[reading] ?? []
+      return { ...kept, [reading]: isDone ? (had.includes(key) ? had : [...had, key]) : had.filter((own) => own !== key) }
+    })
+  }
+
+  const restart = (lab: number): void => {
+    if (reading === null) return
+    setProgress((kept) => ({ ...kept, [reading]: (kept[reading] ?? []).filter((key) => !key.startsWith(`${lab}:`)) }))
+  }
+
+  const readable = reading !== null ? (LESSONS.find((lesson) => lesson.number === reading) ?? null) : null
   const columns = {
     '--tree': treeOpen ? '268px' : '0px',
+    '--lesson': lessonOpen ? `${LESSON_WIDTH}px` : '0px',
     '--command': commandOpen ? '396px' : '0px',
     '--dock': dock ? '340px' : '0px',
   } as CSSProperties
@@ -458,6 +625,31 @@ export function SimBench() {
           </aside>
         )}
 
+        {lessonOpen && readable && (
+          <LessonPane
+            lesson={readable}
+            text={lessonTexts[readable.number] ?? null}
+            done={progress[readable.number] ?? []}
+            facts={facts}
+            busy={busy}
+            names={names}
+            cannot={cannot}
+            log={log ? { ...log, asked, entries } : null}
+            onDo={(lab, index, step) => void perform(lab, index, step)}
+            onDone={mark}
+            onRestart={restart}
+            onLesson={(number) => {
+              const lesson = LESSONS.find((own) => own.number === number)
+              if (lesson) read(lesson)
+            }}
+            onScene={(id) => {
+              const ref = sceneCalled(id)
+              if (ref) open(ref)
+            }}
+            onClose={() => setLessonOpen(false)}
+          />
+        )}
+
         {commandOpen && (
           <CommandPanel
             asked={asked}
@@ -485,6 +677,11 @@ export function SimBench() {
             {!commandOpen && (
               <button type="button" title="一句话指挥" aria-label="展开一句话指挥" onClick={showCommand}>
                 <Sparkles />
+              </button>
+            )}
+            {!lessonOpen && (
+              <button type="button" title="讲义" aria-label="展开讲义" onClick={showLesson}>
+                <Book />
               </button>
             )}
           </div>
@@ -563,6 +760,7 @@ export function SimBench() {
             edits={selection?.kind === 'scene' && keyOf(selection) === currentId ? (loaded?.edits ?? null) : null}
             onOpen={select}
             onSelectLesson={(lesson) => lesson && select({ kind: 'lesson', lesson })}
+            onReadLesson={read}
             onClose={() => setDock(null)}
           />
         )}
@@ -570,7 +768,7 @@ export function SimBench() {
 
         <nav className="rail" aria-label="面板">
           {RAIL.map(({ tab, label, title, icon: Icon }) => {
-            const active = tab === 'internals' ? internals : tab === 'viewport' ? !dock && !internals : dock === tab
+            const active = tab === 'internals' ? internals : tab === 'lesson' ? lessonOpen : tab === 'viewport' ? !dock && !internals && !lessonOpen : dock === tab
             return (
               <button
                 key={label}
@@ -581,7 +779,10 @@ export function SimBench() {
                 onClick={() => {
                   if (tab === 'internals') toggleInternals()
                   else if (tab === 'viewport') onlyViewport()
-                  else showDock(tab)
+                  else if (tab === 'lesson') {
+                    if (lessonOpen) setLessonOpen(false)
+                    else showLesson()
+                  } else showDock(tab)
                 }}
               >
                 <Icon />

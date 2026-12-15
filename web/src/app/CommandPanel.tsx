@@ -77,6 +77,64 @@ function callSummary(name: string, args: Record<string, unknown>): string {
 const squeeze = (args: Record<string, unknown>): string =>
   JSON.stringify(args, (_key, value: unknown) => (typeof value === 'number' ? Math.round(value * 1000) / 1000 : value))
 
+/**
+ * The record of a plan as it runs, from the sentence that asked for it: what it said it was
+ * about to do, each tool call, and what the simulation answered. The command panel shows it,
+ * and so does the step of a lesson's experiment that ran the instruction (LessonPane).
+ */
+export function PlanLog({ asked, entries }: { asked: string | null; entries: Entry[] }) {
+  return (
+    <ol className="command-log">
+      {asked && (
+        <li className="log-ask">
+          <Sparkles />
+          <span>{asked}</span>
+        </li>
+      )}
+      {entries.map((entry, k) => {
+        if (entry.kind === 'thought') {
+          return (
+            <li key={k} className="log-thought">
+              <Thought />
+              <span>{entry.text}</span>
+            </li>
+          )
+        }
+        if (entry.kind === 'call') {
+          return (
+            <li key={k} className="log-call">
+              <details>
+                <summary>
+                  <Wrench />
+                  <span className="log-tool">
+                    调用 <code>{entry.name}</code>
+                  </span>
+                  <span className="log-summary">{callSummary(entry.name, entry.args)}</span>
+                </summary>
+                <pre>{squeeze(entry.args)}</pre>
+              </details>
+            </li>
+          )
+        }
+        if (entry.kind === 'result') {
+          return (
+            <li key={k} className={`log-result is-${entry.tone}`}>
+              {entry.tone === 'ok' ? <Check /> : <Alert />}
+              <span>{entry.text}</span>
+            </li>
+          )
+        }
+        return (
+          <li key={k} className="log-note">
+            <Alert />
+            <span>{entry.text}</span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 interface Props {
   /** The sentence or chip the entries on show came from; null before any. */
   asked: string | null
@@ -136,54 +194,7 @@ export function CommandPanel({ asked, entries, busy, plans, onRun, onSubmit, onC
             </ul>
           </div>
         ) : (
-          <ol className="command-log">
-            {asked && (
-              <li className="log-ask">
-                <Sparkles />
-                <span>{asked}</span>
-              </li>
-            )}
-            {entries.map((entry, k) => {
-              if (entry.kind === 'thought') {
-                return (
-                  <li key={k} className="log-thought">
-                    <Thought />
-                    <span>{entry.text}</span>
-                  </li>
-                )
-              }
-              if (entry.kind === 'call') {
-                return (
-                  <li key={k} className="log-call">
-                    <details>
-                      <summary>
-                        <Wrench />
-                        <span className="log-tool">
-                          调用 <code>{entry.name}</code>
-                        </span>
-                        <span className="log-summary">{callSummary(entry.name, entry.args)}</span>
-                      </summary>
-                      <pre>{squeeze(entry.args)}</pre>
-                    </details>
-                  </li>
-                )
-              }
-              if (entry.kind === 'result') {
-                return (
-                  <li key={k} className={`log-result is-${entry.tone}`}>
-                    {entry.tone === 'ok' ? <Check /> : <Alert />}
-                    <span>{entry.text}</span>
-                  </li>
-                )
-              }
-              return (
-                <li key={k} className="log-note">
-                  <Alert />
-                  <span>{entry.text}</span>
-                </li>
-              )
-            })}
-          </ol>
+          <PlanLog asked={asked} entries={entries} />
         )}
       </div>
       <form

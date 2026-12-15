@@ -289,25 +289,29 @@ button.tag.is-link:hover {
   grid-column: 1;
 }
 
-.command {
+.lesson-pane {
   grid-column: 2;
 }
 
-.stage {
+.command {
   grid-column: 3;
 }
 
-.dock {
+.stage {
   grid-column: 4;
 }
 
-.rail {
+.dock {
   grid-column: 5;
+}
+
+.rail {
+  grid-column: 6;
 }
 
 .workbench-body {
   display: grid;
-  grid-template-columns: var(--tree) var(--command) minmax(0, 1fr) var(--dock) 64px;
+  grid-template-columns: var(--tree) var(--lesson) var(--command) minmax(0, 1fr) var(--dock) 64px;
   min-height: 0;
   border-top: 1px solid var(--border);
 }
@@ -436,6 +440,7 @@ button.tag.is-link:hover {
 /* ── panels: the head every one of them has ──────────────────────────────────────────────── */
 
 .tree-pane,
+.lesson-pane,
 .command,
 .dock {
   display: flex;
@@ -1409,6 +1414,531 @@ button.tag.is-link:hover {
 
 .keys li {
   display: contents;
+}
+
+/* ── the reading pane: a lesson's text and its experiment (LessonPane.tsx) ────────────────── */
+
+.lesson-body {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 20px 20px;
+  overflow: auto;
+}
+
+.lesson-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 26px;
+  letter-spacing: -0.01em;
+}
+
+.lesson-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0 0 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.lesson-meta span:first-child {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.lesson-problems {
+  margin: 0 0 10px;
+  padding: 6px 10px 6px 26px;
+  border: 1px solid #f1c4c7;
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+/* The lesson's second-level headings, each one a jump. */
+.lesson-toc {
+  margin: 0 0 14px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-strong);
+}
+
+.lesson-toc ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: toc;
+}
+
+.lesson-toc li {
+  display: contents;
+}
+
+.lesson-toc button {
+  max-width: 100%;
+  padding: 2px 6px 2px 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lesson-toc button::before {
+  content: counter(toc) ' ';
+  counter-increment: toc;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.lesson-toc button:hover {
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+
+/* The text, as it is written: a column about thirty characters wide, read at a book's size. */
+.lesson-article {
+  font-size: 14.5px;
+  line-height: 1.76;
+}
+
+.lesson-article h2 {
+  margin: 26px 0 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 24px;
+  scroll-margin-top: 8px;
+}
+
+.lesson-article > div:first-child > h2:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.lesson-article h3 {
+  margin: 18px 0 6px;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.lesson-article p {
+  margin: 0 0 10px;
+}
+
+.lesson-article ul,
+.lesson-article ol {
+  margin: 0 0 10px;
+  padding-left: 22px;
+}
+
+.lesson-article li {
+  margin: 3px 0;
+}
+
+.lesson-article li::marker {
+  color: var(--text-faint);
+}
+
+.lesson-article li > p {
+  margin: 0;
+}
+
+.lesson-article a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.lesson-article a:hover {
+  text-decoration: underline;
+}
+
+.lesson-article strong {
+  font-weight: 650;
+}
+
+.lesson-article code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  font: 12.5px var(--font-mono);
+}
+
+.lesson-article pre {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  overflow: auto;
+  font: 12px/18px var(--font-mono);
+}
+
+.lesson-article pre code {
+  padding: 0;
+  background: transparent;
+  font-size: inherit;
+}
+
+.lesson-article table {
+  width: 100%;
+  margin: 4px 0 12px;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.lesson-article th {
+  padding: 4px 10px 4px 0;
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  font-weight: 600;
+  text-align: left;
+}
+
+.lesson-article td {
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.lesson-article blockquote {
+  margin: 0 0 10px;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.lesson-article hr {
+  margin: 16px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.lesson-article img {
+  max-width: 100%;
+}
+
+.lesson-problem {
+  padding: 8px 10px;
+  border: 1px solid #f1c4c7;
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+/* What a lesson folds away until it is needed (a tip card: look only when stuck). */
+.lesson-article details {
+  margin: 0 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-strong);
+}
+
+.lesson-article details > summary {
+  padding: 8px 12px;
+  color: var(--accent);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.lesson-article details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lesson-article details > summary::before {
+  content: '▸';
+  margin-right: 6px;
+  color: var(--text-faint);
+}
+
+.lesson-article details[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.lesson-article details[open] > summary::before {
+  content: '▾';
+}
+
+.lesson-article details > ul,
+.lesson-article details > p,
+.lesson-article details > pre {
+  margin: 8px 12px;
+}
+
+/* A paper, as a card: what it is, who wrote it, where to read it, what it says. */
+.paper {
+  margin: 0 0 10px;
+  padding: 10px 12px 9px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--surface-strong);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.paper-kind {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.paper-title {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+a.paper-title:hover {
+  color: var(--accent);
+}
+
+.paper-by {
+  margin: 0 0 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.paper-says {
+  margin: 0;
+}
+
+/* The experiment: its steps in a row, the one to do now marked, each one said to be done by
+   the Sim Host's word or by a person's own. */
+.lab {
+  margin: 6px 0 14px;
+  border: 1px solid #b9d7f8;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.lab-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+}
+
+.lab-head h3 {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.lab-head h3::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.lab-progress {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lab-steps {
+  margin: 0;
+  padding: 2px 8px 8px;
+  list-style: none;
+}
+
+.lab-step {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 2px 8px;
+  margin-top: 4px;
+  padding: 8px 10px 8px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.lab-step.is-current {
+  border-color: var(--border-strong);
+  background: var(--surface-strong);
+}
+
+.lab-step.is-done .lab-mark {
+  border-color: transparent;
+  background: var(--run-soft);
+  color: var(--run);
+}
+
+.lab-step.is-done .lab-text {
+  color: var(--text-muted);
+}
+
+.lab-mark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.lab-step.is-current .lab-mark {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.lab-text {
+  font-size: 14.5px;
+  line-height: 1.7;
+}
+
+.lab-text p {
+  margin: 0;
+}
+
+.lab-step > .btn,
+.lab-step > .lab-log,
+.lab-step > .lab-said,
+.lab-step > .lab-undo {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.lab-do {
+  margin-top: 4px;
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.lab-do:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.lab-do:disabled {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text-faint);
+}
+
+.lab-hand {
+  margin-top: 4px;
+}
+
+.lab-said {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.lab-said svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.lab-said.is-ok {
+  color: var(--run);
+}
+
+.lab-said.is-waiting {
+  color: var(--warning);
+}
+
+/* The plan's record under the step that ran it: it follows the newest line, and does not grow
+   past a third of the pane. */
+.lab-log {
+  width: 100%;
+  max-height: 260px;
+  margin-top: 6px;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.lab-undo {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.lab-undo:hover {
+  color: var(--accent);
+}
+
+.lab-finished {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 12px 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  color: var(--run);
+  font-weight: 600;
+}
+
+.lab-finished .lab-undo {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.lesson-unwritten p {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.lesson-turn {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.lesson-turn .btn {
+  max-width: 49%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ── the rail ────────────────────────────────────────────────────────────────────────────── */
