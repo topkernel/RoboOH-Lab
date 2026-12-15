@@ -991,6 +991,11 @@ button.tag.is-link:hover {
   margin-inline: auto;
 }
 
+/* Under the end-of-episode card when that is up too: the two do not lie over each other. */
+.stage:has(.stage-end) .stage-failure {
+  top: 96px;
+}
+
 .transport {
   position: absolute;
   z-index: 2;
