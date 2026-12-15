@@ -14,6 +14,7 @@
 
 import type { FileEdit, FileWhere } from '../shared/protocol'
 import type { ArmSnapshot } from './ik'
+import { manifestParameters, modelParameters, parseValues, replaceSpans, type Parameter, type Parameters } from './params'
 import armsSource from './arms.ts?raw'
 import hostSource from './host.ts?raw'
 import ikSource from './ik.ts?raw'
@@ -85,6 +86,9 @@ export interface SceneNote {
 export interface SceneFiles {
   build_id: string
   files: (SceneFile | SceneNote)[]
+  /** Which scene of the bundle these are the files of, as the manifest names it, and what the
+   * Lab calls each of its terminations: what finds the scene's part of the manifest. */
+  scene: { project_id: string; scene_id: string; terminations: Record<string, string> }
 }
 
 /** What the Sim Host does with changes to the scene's files. */
@@ -110,6 +114,8 @@ class FileDrafts {
   pending = false
   /** Whether the section stands open, so that it stands open after the scene is loaded again. */
   open = false
+  /** Groups of the parameter tables as a person left them, open or closed: `${file}|${group}`. */
+  readonly openGroups = new Map<string, boolean>()
 }
 
 const fileKey = (build: string, where: FileWhere): string => `${build}|${JSON.stringify(where)}`
@@ -649,7 +655,7 @@ function drawFiles(
     el(
       'p',
       'RoboSim-internals-note is-lead',
-      '这些是这个场景赖以运行的描述文件。在框里改，点「应用并重新加载」，场景就按改过的文件重新加载。修改保存在这个浏览器里（按场景包），下次打开还在，也能导出成一份文件带到别处导入；引擎不认的修改会被拒绝，场景照旧按改动之前的文件运行，原因写在下面。',
+      '这些是这个场景赖以运行的描述文件。每个文件上面的参数表列的是文件里有名字的数：在这里改，写进的是下面文件里的那几个字符，别处照旧；也可以直接在框里改。点「应用并重新加载」，场景就按改过的文件重新加载。修改保存在这个浏览器里（按场景包），下次打开还在，也能导出成一份文件带到别处导入；引擎不认的修改会被拒绝，场景照旧按改动之前的文件运行，原因写在下面。',
     ),
     toolbar,
     outcome,
@@ -721,6 +727,10 @@ function drawFiles(
     head.append(unsaved, back)
     const box = el('div', 'RoboSim-internals-editfile')
     box.append(head, el('p', 'RoboSim-internals-note', file.what), area)
+    // The file's parameters in a table of their own, above the file: what is typed there is
+    // written into the file at the places the numbers have.
+    const found = parametersOf(file, scene.scene)
+    if (found) box.insertBefore(parameterTable(found, area, drafts, key), area)
     holder.append(box)
     boxes.push({ file, area, note })
   }
@@ -796,6 +806,176 @@ function drawFiles(
     }
     await change(files, `导入了 ${files.length} 个文件的修改，场景按它们重新加载。`)
   }
+}
+
+/** What a file's parameters are read from its text as; null where it has none that are named. */
+function parametersOf(file: SceneFile, scene: SceneFiles['scene']): ((text: string) => Parameters) | null {
+  if (file.where === null) return null
+  if (file.where.kind === 'manifest') {
+    return (text) => manifestParameters(text, scene.project_id, scene.scene_id, scene.terminations)
+  }
+  // An archive's text that is a model. Anything else in it is shown as it is.
+  if (file.where.kind === 'archive') return (text) => (/^\s*(<\?xml|<!--|<mujoco)/.test(text) ? { parameters: modelParameters(text) } : { parameters: [] })
+  return null
+}
+
+/** One row of a parameter table: what it says, and the box it is changed in. */
+interface ParamRow {
+  parameter: Parameter
+  input: HTMLInputElement
+}
+
+/** What the boxes' hints are named by, for a box to say which is its own. */
+let hints = 0
+
+/** The parameters of a list, by id: they are unique, and the table's rows are grouped, not in the list's order. */
+const byId = (list: Parameter[]): Map<string, Parameter> => new Map(list.map((own) => [own.id, own]))
+
+/** Whether a table built for the old list stands for the new: the same rows, whatever their order. */
+const sameRows = (next: Map<string, Parameter>, rows: ParamRow[]): boolean =>
+  next.size === rows.length && rows.every(({ parameter: had }) => {
+    const own = next.get(had.id)
+    return own !== undefined && own.label === had.label && own.group === had.group && own.locked === had.locked
+  })
+
+/**
+ * A file's parameters as a table to change them from, as the element to put above the file's box.
+ * A value typed here is written into the box at the place the old one has, as if typed there —
+ * the draft is noted, nothing is in effect until the scene is loaded again — and the table follows
+ * what the box then says. What is typed in the box by hand is followed too: the rows are rewritten
+ * where they are the same rows, and drawn anew where the file no longer has the same parameters.
+ */
+function parameterTable(
+  read: (text: string) => Parameters,
+  area: HTMLTextAreaElement,
+  drafts: FileDrafts,
+  /** The file's key in this bundle, for what a person opened and closed. */
+  key: string,
+): HTMLElement {
+  const holder = el('div', 'RoboSim-internals-params')
+  let rows: ParamRow[] = []
+  let timer = 0
+  /** The box's `input` is one of ours, not a person's typing. */
+  let fromForm = false
+
+  const typed = (row: ParamRow): void => {
+    const count = row.parameter.tokens.length
+    const tokens = parseValues(row.input.value, count)
+    if (tokens === null) {
+      row.input.classList.add('is-invalid')
+      row.input.setAttribute('aria-invalid', 'true')
+      row.input.title = `要 ${count} 个数，用空格隔开`
+      return
+    }
+    row.input.classList.remove('is-invalid')
+    row.input.removeAttribute('aria-invalid')
+    row.input.title = row.parameter.note ?? ''
+    if (tokens.join(' ') === row.parameter.tokens.join(' ')) return
+    const top = area.scrollTop
+    const left = area.scrollLeft
+    fromForm = true
+    try {
+      area.value = replaceSpans(area.value, row.parameter.spans, tokens)
+      area.dispatchEvent(new Event('input', { bubbles: true }))
+    } finally {
+      fromForm = false
+    }
+    area.scrollTop = top
+    area.scrollLeft = left
+    follow()
+  }
+
+  const draw = (found: Parameters): void => {
+    holder.replaceChildren()
+    rows = []
+    holder.hidden = found.parameters.length === 0
+    const groups = new Map<string, Parameter[]>()
+    for (const own of found.parameters) groups.set(own.group, [...(groups.get(own.group) ?? []), own])
+    for (const [group, list] of groups) {
+      // Many rows are folded until asked for; what a person opened or closed stays as they left it.
+      const own = `${key}|${group}`
+      const details = el('details', 'RoboSim-internals-params-group')
+      const left = drafts.openGroups.get(own)
+      details.open = left !== undefined ? left : list.length <= 10
+      // The state set here is not a person's doing: it is said of the group once it has settled.
+      let settling = true
+      details.addEventListener('toggle', () => {
+        if (!settling) drafts.openGroups.set(own, details.open)
+      })
+      window.setTimeout(() => {
+        settling = false
+      }, 0)
+      details.append(el('summary', '', `${group}（${list.length}）`))
+      const grid = table(['参数', '值', '单位'], list.length, 3)
+      list.forEach((parameter, k) => {
+        const cells = grid.cells[k] ?? []
+        const label = el('span', parameter.note ? 'is-noted' : '', parameter.label)
+        label.title = parameter.note ?? ''
+        cells[0]?.append(label)
+        const input = el('input', 'RoboSim-internals-param')
+        input.type = 'text'
+        input.value = parameter.tokens.join(' ')
+        input.spellcheck = false
+        input.setAttribute('aria-label', parameter.label)
+        const row: ParamRow = { parameter, input }
+        if (parameter.locked) {
+          input.disabled = true
+          input.title = parameter.locked
+          const badge = el('span', 'RoboSim-internals-badge is-locked', '不起作用')
+          badge.title = parameter.locked
+          cells[1]?.append(input, badge)
+        } else {
+          input.title = parameter.note ?? ''
+          input.addEventListener('input', () => typed(row))
+          // Left alone, a box shows the file's value: what was typed there and not written
+          // goes with the typing.
+          input.addEventListener('blur', () => {
+            input.value = row.parameter.tokens.join(' ')
+            input.title = row.parameter.note ?? ''
+            input.classList.remove('is-invalid')
+            input.removeAttribute('aria-invalid')
+          })
+          cells[1]?.append(input)
+        }
+        if (parameter.hint) {
+          const hint = el('small', 'RoboSim-internals-hint', parameter.hint)
+          hint.id = `RoboSim-param-hint-${++hints}`
+          input.setAttribute('aria-describedby', hint.id)
+          cells[1]?.append(hint)
+        }
+        cells[2]?.append(el('span', 'RoboSim-internals-unit', parameter.unit ?? ''))
+        rows.push(row)
+      })
+      details.append(grid.root)
+      holder.append(details)
+    }
+    for (const line of found.notes ?? []) holder.append(el('p', 'RoboSim-internals-note', line))
+  }
+
+  /** Reads the box again: the same rows are only re-said, others are drawn anew. */
+  const follow = (): void => {
+    const found = read(area.value)
+    const next = byId(found.parameters)
+    if (!sameRows(next, rows)) {
+      draw(found)
+      return
+    }
+    rows.forEach((row) => {
+      row.parameter = next.get(row.parameter.id) ?? row.parameter
+      row.input.classList.remove('is-invalid')
+      row.input.removeAttribute('aria-invalid')
+      // A box someone is typing in shows what they typed; it is the file's value already.
+      if (document.activeElement !== row.input) row.input.value = row.parameter.tokens.join(' ')
+    })
+  }
+
+  area.addEventListener('input', () => {
+    if (fromForm) return
+    window.clearTimeout(timer)
+    timer = window.setTimeout(follow, 250)
+  })
+  draw(read(area.value))
+  return holder
 }
 
 function codeSection(): HTMLElement {

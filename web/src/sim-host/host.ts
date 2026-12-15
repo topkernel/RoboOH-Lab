@@ -90,6 +90,9 @@ interface SceneBundle {
   /** An absolute URL ending in a slash. */
   baseUrl: string
   buildId: string
+  /** The scene's own names in the manifest, as asked for or taken as the bundle's first. */
+  projectId: string
+  sceneId: string
   /** As published. */
   published: { manifest: string; meta: string | null }
   /** As the scene runs on them. */
@@ -540,7 +543,7 @@ export class SimHost {
 
   private async sceneFilesOf(): Promise<SceneFiles> {
     const bundle = this.bundle
-    if (!bundle) return { build_id: '', files: [] }
+    if (!bundle) return { build_id: '', files: [], scene: { project_id: '', scene_id: '', terminations: {} } }
     const { edits, published, archive } = bundle
     const files: (SceneFile | SceneNote)[] = []
     if (this.meta) {
@@ -604,7 +607,11 @@ export class SimHost {
       name: '策略的网络（policy/*.onnx）与追踪出来的算子（mdp/ 下）',
       text: '训练时导出的二进制，不在这里改。要换一个网络，用顶栏的「载入本地 ONNX」。',
     })
-    return { build_id: bundle.buildId, files }
+    return {
+      build_id: bundle.buildId,
+      files,
+      scene: { project_id: bundle.projectId, scene_id: bundle.sceneId, terminations: this.meta?.terminations ?? {} },
+    }
   }
 
   /** What an agent's tools see of the scene in the viewport, read as it is used. */
@@ -1129,7 +1136,7 @@ export class SimHost {
       edits: editedNames(edits, published, archive, publishedFiles),
     }
     this.loaded = { baseUrl, projectId: project.id, sceneId: sceneEntry.id, info, rebuilt: changed }
-    this.bundle = { baseUrl: absolute, buildId: message.build_id, published, edits, archive }
+    this.bundle = { baseUrl: absolute, buildId: message.build_id, projectId: project.id, sceneId: sceneEntry.id, published, edits, archive }
     // The panel reads the files of the scene that is up now, and draws itself again for it.
     this.sceneFiles = null
     this.loads += 1

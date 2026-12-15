@@ -389,6 +389,83 @@
         outline: 2px solid #7ea2ff;
         outline-offset: 1px;
       }
+      /* A file's parameters in a table: what is said of each, a box to change it in, its unit. */
+      .RoboSim-internals-params {
+        margin: 10px 0 0;
+      }
+      .RoboSim-internals-params[hidden] {
+        display: none;
+      }
+      .RoboSim-internals-params-group {
+        margin: 6px 0 0;
+      }
+      .RoboSim-internals-params-group > summary {
+        color: #c9d1de;
+        cursor: pointer;
+      }
+      .RoboSim-internals-params .RoboSim-internals-table {
+        table-layout: fixed;
+        margin-top: 2px;
+      }
+      .RoboSim-internals-params .RoboSim-internals-table th:nth-child(2),
+      .RoboSim-internals-params .RoboSim-internals-table td:nth-child(2) {
+        width: 11em;
+      }
+      .RoboSim-internals-params .RoboSim-internals-table th:nth-child(3),
+      .RoboSim-internals-params .RoboSim-internals-table td:nth-child(3) {
+        width: 4.5em;
+      }
+      .RoboSim-internals-params td {
+        padding: 3px 8px 3px 0;
+        white-space: normal;
+        vertical-align: top;
+      }
+      .RoboSim-internals-params .is-noted {
+        cursor: help;
+        text-decoration: underline dotted;
+        text-decoration-color: rgba(255, 255, 255, 0.4);
+        text-underline-offset: 3px;
+      }
+      .RoboSim-internals-param {
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        padding: 2px 6px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.06);
+        color: #e6e9ef;
+        font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      .RoboSim-internals-param:focus-visible {
+        outline: 2px solid #7ea2ff;
+        outline-offset: 1px;
+      }
+      .RoboSim-internals-param.is-invalid {
+        border-color: #f87171;
+        background: rgba(248, 113, 113, 0.12);
+        color: #fca5a5;
+      }
+      .RoboSim-internals-param:disabled {
+        background: transparent;
+        color: #a7b0bf;
+      }
+      .RoboSim-internals-hint {
+        display: block;
+        color: #a7b0bf;
+        font-size: 11px;
+      }
+      .RoboSim-internals-unit {
+        color: #a7b0bf;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .RoboSim-internals-badge.is-locked {
+        margin-left: 6px;
+        background: rgba(255, 255, 255, 0.1);
+        color: #a7b0bf;
+        cursor: help;
+      }
       .RoboSim-internals-plain {
         margin: 10px 0 0;
         color: #a7b0bf;
