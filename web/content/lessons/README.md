@@ -67,6 +67,7 @@ time: 讲授 10 分钟 · 上机 18 分钟
   | --- | --- |
   | `"scene": "arm101_fold"` | 在视口里打开这个场景（id 见场景包 `RoboSim.json` 的 `scenes[].id`；两个场景包有同名场景时写 `场景包/场景`） |
   | `"policy": "balance"` | 换上这个策略（id 见场景的 `policies[].id`） |
+  | `"demo": true` 或 `false` | 打开或关闭场景自带的演示模式（场景要有 `demo`；演示从头开始一回合，之后每次重置都再演示一遍） |
   | `"instruction": "把这件 T 恤叠好"` | 运行这句指令，和在一句话指挥里输入它是同一回事 |
   | `"panel": "command"`、`"flow"`、`"scene"`、`"keys"` | 打开这个面板（「场景」面板讲的是视口里的场景：约定、终止条件、策略） |
   | `"internals": true` 或 `false` | 打开或收起「看内部」 |
@@ -80,6 +81,7 @@ time: 讲授 10 分钟 · 上机 18 分钟
   | 写法 | 确认的是什么 |
   | --- | --- |
   | `"scene"`、`"policy"` | 视口里是这个场景、这个策略 |
+  | `"demo": true` 或 `false` | 演示模式开着，或关着（仿真宿主的遥测里说的） |
   | `"endedBy": "folded"` | 这一步开始之后，有一个回合被这条终止条件结束（名字见场景的 `terminations`） |
   | `"held": true` | 画面停在回合的最后一帧 |
   | `"running": true`、`"internals": true`、`"panel": "flow"` | 仿真在运行；看内部开着；这个面板开着 |
