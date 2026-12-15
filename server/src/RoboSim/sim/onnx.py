@@ -111,7 +111,7 @@ def linear_tanh_model(*, input_name: str, output_name: str, weights: Sequence[Se
     graph = (
         _bytes_field(1, _node("MatMul", [input_name, "W"], ["mm"], "mm"))
         + _bytes_field(1, _node("Tanh", ["mm"], [output_name], "squash"))
-        + _bytes_field(2, b"robooh_linear_policy")
+        + _bytes_field(2, b"RoboSim_linear_policy")
         + _bytes_field(5, _tensor("W", [rows, cols], flat))
         + _bytes_field(11, _value_info(input_name, [1, rows]))
         + _bytes_field(12, _value_info(output_name, [1, cols]))

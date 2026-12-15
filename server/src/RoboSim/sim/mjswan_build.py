@@ -191,7 +191,7 @@ class SimBuildExecutor(Executor):
         except PlanError:
             return {"build_id": build_id, "url": self.sim.url_for(build_id), **said}
         build = bundle_metadata(document, request, notes, state.get("reported") or None)
-        atomic_write_text(build_dir / "robooh.json", build.model_dump_json(indent=2))
+        atomic_write_text(build_dir / "RoboSim.json", build.model_dump_json(indent=2))
         self.sim.refresh()
         return {"build_id": build_id, "url": self.sim.url_for(build_id), **said}
 

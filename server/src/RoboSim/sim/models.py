@@ -1,4 +1,4 @@
-"""Scene-bundle metadata (`robooh.json`): what RoboOH-Lab needs to know about a scene.
+"""Scene-bundle metadata (`RoboSim.json`): what RoboSim needs to know about a scene.
 
 This sits next to mjswan's own `manifest.json` and never replaces it: mjswan's document
 describes *how to load* a scene, this one describes *what the scene is for* — its category,
@@ -50,7 +50,7 @@ class PolicyMeta(BaseModel):
 
 class SceneMeta(BaseModel):
     id: str
-    project_id: str = "robooh"
+    project_id: str = "robosim"
     name: str
     description: str = ""
     #: 入门 / RL 运控 / 操作臂 / 纯物理
@@ -111,7 +111,7 @@ class SceneMeta(BaseModel):
         return value
 
 
-class RoboohBuild(BaseModel):
+class RoboSimBuild(BaseModel):
     schema_version: int = 1
     id: str
     name: str

@@ -26,7 +26,7 @@ class ReplayBuildRequest(BaseModel):
     task: str | None = None
     repo: str | None = None
     classification: dict[str, Any] | None = None
-    project_name: str = "RoboOH-Lab"
+    project_name: str = "RoboSim"
     toolchain: str | None = None
 
 

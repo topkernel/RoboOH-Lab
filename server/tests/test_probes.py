@@ -30,7 +30,7 @@ class Probed:
         self.asked.append(argv[0])
         if self.answer is None:
             return RunResult(returncode=1, stdout="", stderr="boom", started=True)
-        return RunResult(returncode=0, stdout="ROBOOH_PROBE " + json.dumps(self.answer) + "\n", started=True)
+        return RunResult(returncode=0, stdout="RoboSim_PROBE " + json.dumps(self.answer) + "\n", started=True)
 
 
 async def test_the_probe_asks_the_checkout_and_wants_a_task_table_mujoco_and_torch(tmp_path: Path) -> None:

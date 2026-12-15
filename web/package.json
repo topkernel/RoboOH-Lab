@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "RoboOH-Lab front end: the bench app and the Sim Host",
+  "description": "RoboSim front end: the bench app and the Sim Host",
   "license": "MIT",
   "packageManager": "pnpm@12.14.0",
   "engines": {

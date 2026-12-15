@@ -1,5 +1,5 @@
 /**
- * RoboOH's MDP terms for mjswan (design D5).
+ * RoboSim's MDP terms for mjswan (design D5).
  *
  * The engine's public API neither exposes joint state nor lets a host write it, so state is
  * read where the engine already assembles it — inside the policy's own observation pass —
@@ -112,7 +112,7 @@ export interface ResetContext {
 export function nameTable(model: MjModel): Uint8Array {
   const raw: unknown = model.names
   if (typeof raw === 'number') {
-    throw new Error('robooh 插件：这个 MuJoCo 构建把名称表暴露为裸指针，无法读取关节名')
+    throw new Error('robosim 插件：这个 MuJoCo 构建把名称表暴露为裸指针，无法读取关节名')
   }
   return raw instanceof ArrayBuffer ? new Uint8Array(raw) : new Uint8Array(raw as ArrayLike<number>)
 }
@@ -183,7 +183,7 @@ function jointList(named: unknown, policyJoints: string[]): string[] {
   const names = Array.isArray(named) ? named.filter((name): name is string => typeof name === 'string') : []
   const joints = names.length > 0 ? names : policyJoints
   if (joints.length === 0) {
-    throw new Error('robooh 插件：没有可读的关节——请在配置里写 joints，或给策略设 policy_joint_names')
+    throw new Error('robosim 插件：没有可读的关节——请在配置里写 joints，或给策略设 policy_joint_names')
   }
   return joints
 }
@@ -321,12 +321,12 @@ export interface ClosedEpisode {
   episode: number
   startTick: number
   endTick: number
-  /** The RoboOH termination that ended it, when one did. */
+  /** The RoboSim termination that ended it, when one did. */
   endedBy: FiredTermination | null
 }
 
 /**
- * Counts an episode's steps and remembers which RoboOH termination ended it. A reset event
+ * Counts an episode's steps and remembers which RoboSim termination ended it. A reset event
  * term reports starts as they happen; for a scene without one the Sim Host reports them from
  * the engine's own episode counter. A scene may have several reset terms — one per arm, say —
  * and each of them reports the same start: it is counted once. Reporting an end to the page is
@@ -361,7 +361,7 @@ export class EpisodeTracker {
     this.fired = []
   }
 
-  /** A RoboOH termination's condition turned true, this step. */
+  /** A RoboSim termination's condition turned true, this step. */
   noteFired(term: string, jointPos: number[]): void {
     this.fired.push({ term, tick: tap.tick, jointPos })
   }
@@ -372,10 +372,10 @@ export const tracker = new EpisodeTracker()
 // ── the terms ────────────────────────────────────────────────────────────────────────────
 
 /**
- * `robooh_joint_state` — what the policy is given: named joints' positions, their
+ * `RoboSim_joint_state` — what the policy is given: named joints' positions, their
  * velocities, then the current vector of one command group.
  *
- *   { "name": "robooh_joint_state", "joints": ["slider", "hinge"], "command": "drive" }
+ *   { "name": "RoboSim_joint_state", "joints": ["slider", "hinge"], "command": "drive" }
  *
  * Joints are named because a policy's own `policy_joint_names` are only the ones it drives
  * (the engine requires an actuator behind each): a joint nothing drives — a pole hinged on
@@ -397,7 +397,7 @@ export class JointStateObservation {
   constructor(runner: Runner, config: Record<string, unknown>) {
     const context = runner.getContext()
     if (!context?.mjModel || !context.mjData) {
-      throw new Error('robooh_joint_state：构造时拿不到 MuJoCo 模型')
+      throw new Error('RoboSim_joint_state：构造时拿不到 MuJoCo 模型')
     }
     this.runner = runner
     this.model = context.mjModel
@@ -405,7 +405,7 @@ export class JointStateObservation {
     const names = jointList(config.joints, runner.getPolicyJointNames())
     for (const name of names) {
       const joint = findJoint(context.mjModel, name)
-      if (joint < 0) throw new Error(`robooh_joint_state：模型里没有关节「${name}」`)
+      if (joint < 0) throw new Error(`RoboSim_joint_state：模型里没有关节「${name}」`)
       this.qposAdr.push(context.mjModel.jnt_qposadr[joint] ?? 0)
       this.qvelAdr.push(context.mjModel.jnt_dofadr[joint] ?? 0)
     }
@@ -444,9 +444,9 @@ export class JointStateObservation {
 }
 
 /**
- * `robooh_joint_limit` — the episode ends once a joint's position leaves [-limit, limit].
+ * `RoboSim_joint_limit` — the episode ends once a joint's position leaves [-limit, limit].
  *
- *   { "name": "robooh_joint_limit", "params": { "joint": "hinge", "limit": 0.35 } }
+ *   { "name": "RoboSim_joint_limit", "params": { "joint": "hinge", "limit": 0.35 } }
  */
 export class JointLimitTermination {
   private readonly data: MjData
@@ -460,13 +460,13 @@ export class JointLimitTermination {
     const joint = typeof params.joint === 'string' ? params.joint : ''
     const index = context?.mjModel ? findJoint(context.mjModel, joint) : -1
     if (!context?.mjModel || !context.mjData || index < 0) {
-      throw new Error(`robooh_joint_limit：模型里没有关节「${joint}」`)
+      throw new Error(`RoboSim_joint_limit：模型里没有关节「${joint}」`)
     }
     this.data = context.mjData
     this.qposAdr = context.mjModel.jnt_qposadr[index] ?? 0
     this.limit = Number(params.limit)
     if (!(this.limit > 0)) {
-      throw new Error('robooh_joint_limit：params.limit 必须是正数')
+      throw new Error('RoboSim_joint_limit：params.limit 必须是正数')
     }
     this.term = config.name
   }
@@ -492,12 +492,12 @@ function rangeOf(spec: unknown, where: string): ValueRange {
   if (typeof spec === 'number' && Number.isFinite(spec)) return { lo: spec, hi: spec, eitherSide: false }
   const pair = (value: unknown): [number, number] => {
     if (!Array.isArray(value) || value.length !== 2) {
-      throw new Error(`robooh_reset_joints：${where} 应写成 [最小值, 最大值]`)
+      throw new Error(`RoboSim_reset_joints：${where} 应写成 [最小值, 最大值]`)
     }
     const lo = Number(value[0])
     const hi = Number(value[1])
     if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi) {
-      throw new Error(`robooh_reset_joints：${where} 不是合法的范围`)
+      throw new Error(`RoboSim_reset_joints：${where} 不是合法的范围`)
     }
     return [lo, hi]
   }
@@ -509,13 +509,13 @@ function rangeOf(spec: unknown, where: string): ValueRange {
     const [lo, hi] = pair((spec as { magnitude: unknown }).magnitude)
     return { lo, hi, eitherSide: true }
   }
-  throw new Error(`robooh_reset_joints：${where} 应是 [最小值, 最大值] 或 { "magnitude": […] }`)
+  throw new Error(`RoboSim_reset_joints：${where} 应是 [最小值, 最大值] 或 { "magnitude": […] }`)
 }
 
 /**
- * `robooh_reset_joints` — at every episode start, draw starting values for named joints.
+ * `RoboSim_reset_joints` — at every episode start, draw starting values for named joints.
  *
- *   { "name": "robooh_reset_joints",
+ *   { "name": "RoboSim_reset_joints",
  *     "params": { "position": { "hinge": { "magnitude": [0.05, 0.2] } },
  *                 "velocity": { "slider": [-0.3, 0.3], "wrist_roll": 0.0 } } }
  *
@@ -537,23 +537,23 @@ export class ResetJointsEvent {
       this.velocities.push([joint, rangeOf(spec, `velocity.${joint}`)])
     }
     if (this.positions.length === 0 && this.velocities.length === 0) {
-      throw new Error('robooh_reset_joints：params 里没有 position 或 velocity')
+      throw new Error('RoboSim_reset_joints：params 里没有 position 或 velocity')
     }
   }
 
   onReset(context: ResetContext): void {
     const { mjModel, mjData } = context
-    if (!mjModel || !mjData) throw new Error('robooh_reset_joints：重置时拿不到 MuJoCo 模型')
+    if (!mjModel || !mjData) throw new Error('RoboSim_reset_joints：重置时拿不到 MuJoCo 模型')
     for (const [name, range] of this.positions) {
       const joint = findJoint(mjModel, name)
-      if (joint < 0) throw new Error(`robooh_reset_joints：模型里没有关节「${name}」`)
+      if (joint < 0) throw new Error(`RoboSim_reset_joints：模型里没有关节「${name}」`)
       const magnitude = range.lo + random.next() * (range.hi - range.lo)
       const sign = range.eitherSide && random.next() < 0.5 ? -1 : 1
       mjData.qpos[mjModel.jnt_qposadr[joint] ?? 0] = sign * magnitude
     }
     for (const [name, range] of this.velocities) {
       const joint = findJoint(mjModel, name)
-      if (joint < 0) throw new Error(`robooh_reset_joints：模型里没有关节「${name}」`)
+      if (joint < 0) throw new Error(`RoboSim_reset_joints：模型里没有关节「${name}」`)
       mjData.qvel[mjModel.jnt_dofadr[joint] ?? 0] = range.lo + random.next() * (range.hi - range.lo)
     }
     tracker.noteReset(Array.from({ length: mjModel.nq }, (_, i) => mjData.qpos[i] ?? 0))
@@ -562,7 +562,7 @@ export class ResetJointsEvent {
 
 /** What a scene's manifest may name. Registered with every load; instance-scoped, no globals. */
 export const plugins = {
-  observations: { robooh_joint_state: JointStateObservation },
-  terminations: { robooh_joint_limit: JointLimitTermination },
-  events: { robooh_reset_joints: ResetJointsEvent },
+  observations: { RoboSim_joint_state: JointStateObservation },
+  terminations: { RoboSim_joint_limit: JointLimitTermination },
+  events: { RoboSim_reset_joints: ResetJointsEvent },
 }

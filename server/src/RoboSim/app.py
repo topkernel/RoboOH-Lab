@@ -35,7 +35,7 @@ def create_app(settings: Settings | None = None, *, lab: Lab | None = None) -> F
         await lab.jobs.shutdown()
 
     app = FastAPI(
-        title="RoboOH-Lab",
+        title="RoboSim",
         version=__version__,
         lifespan=lifespan,
         description="本地后端。契约见 docs/DESIGN.md §6。",

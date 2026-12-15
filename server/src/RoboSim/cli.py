@@ -30,7 +30,7 @@ def serve(args: argparse.Namespace) -> int:
     settings = Settings()
     host, port = args.host or settings.server.host, args.port or settings.server.port
     shown = "localhost" if host in ("0.0.0.0", "::") else host
-    print(f"RoboOH-Lab 后端：http://{shown}:{port}    接口说明：http://{shown}:{port}/docs", flush=True)
+    print(f"RoboSim 后端：http://{shown}:{port}    接口说明：http://{shown}:{port}/docs", flush=True)
     if args.reload:
         uvicorn.run("RoboSim.app:create_app", factory=True, host=host, port=port, reload=True)
     else:
@@ -72,7 +72,7 @@ async def _jobs() -> list[dict[str, Any]]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="RoboSim", description="RoboOH-Lab 的本地后端")
+    parser = argparse.ArgumentParser(prog="RoboSim", description="RoboSim 的本地后端")
     commands = parser.add_subparsers(dest="command", required=True)
     served = commands.add_parser("serve", help="启动本地后端（HTTP）")
     served.add_argument("--host", help="监听地址（默认取配置）")

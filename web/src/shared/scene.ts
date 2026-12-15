@@ -1,6 +1,6 @@
 /**
  * A scene as `/api/sim/scenes` lists it: mjswan's document (what the engine loads) resolved
- * together with RoboOH's own `robooh.json` (what the scene is for). The backend's
+ * together with RoboSim's own `RoboSim.json` (what the scene is for). The backend's
  * `sim/models.py` is the definition; this mirrors the fields the front end reads.
  */
 
@@ -90,7 +90,7 @@ export interface RecordSpec {
 
 /**
  * One thing a dialogue agent's `move` can address (RUA's `targets[].arm`). A thing on joints has
- * `joint`, `axes` and one `range`; an arm driven through `robooh_ik` has `kind: "ik"`, a `range`
+ * `joint`, `axes` and one `range`; an arm driven through `RoboSim_ik` has `kind: "ik"`, a `range`
  * for each of x, y, z and the tool's pitch, and the `gripper` input that opens and closes it.
  */
 export interface RuaArm {

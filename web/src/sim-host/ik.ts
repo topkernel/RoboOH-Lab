@@ -1,5 +1,5 @@
 /**
- * `robooh_ik` — an arm's command: "put the pinch point there, with the tool pitched so" — and
+ * `RoboSim_ik` — an arm's command: "put the pinch point there, with the tool pitched so" — and
  * the grasp that comes with closing the jaws beside something.
  *
  * It follows mjswan's command-term protocol, read from its 0.14.0 `core/command/types.ts` and
@@ -114,11 +114,11 @@ interface Markers {
 const CLOSED_BELOW = 0.2
 const OPEN_ABOVE = 0.9
 
-/** Every `robooh_ik` term by the command group it answers to: how a script or a tool reads an arm. */
+/** Every `RoboSim_ik` term by the command group it answers to: how a script or a tool reads an arm. */
 export const ikTerms = new Map<string, IkCommand>()
 
 /**
- *   { "name": "robooh_ik", "site": "pinch", "joints": [...five...], "gripper_joint": "gripper",
+ *   { "name": "RoboSim_ik", "site": "pinch", "joints": [...five...], "gripper_joint": "gripper",
  *     "base": "base", "home": [x, y, z, pitch], "speed": 0.15,
  *     "grasp": { "cube": { "point": [0, 0, 0], "radius": 0.04, "kind": "weld" } },
  *     "ui": { "inputs": [sliders x, y, z, pitch] } }
@@ -171,7 +171,7 @@ export class IkCommand {
     context: { mujoco?: MujocoModule | null; mjModel?: MjModel | null; mjData?: MjData | null },
   ) {
     const model = context.mjModel
-    if (!model || !context.mjData || !context.mujoco) throw new Error('robooh_ik：构造时拿不到 MuJoCo 模型或模块')
+    if (!model || !context.mjData || !context.mujoco) throw new Error('RoboSim_ik：构造时拿不到 MuJoCo 模型或模块')
     this.model = model
     this.data = context.mjData
     this.mujoco = context.mujoco
@@ -182,7 +182,7 @@ export class IkCommand {
     const joints = strings(config.joints)
     const indices = joints.map((joint) => findJoint(model, joint))
     if (indices.length === 0 || indices.some((index) => index < 0)) {
-      throw new Error(`robooh_ik：模型里没有这些关节：${joints.join('、')}`)
+      throw new Error(`RoboSim_ik：模型里没有这些关节：${joints.join('、')}`)
     }
     this.addresses = indices.map((index) => model.jnt_qposadr[index] ?? 0)
     this.dofs = indices.map((index) => model.jnt_dofadr[index] ?? 0)
@@ -192,7 +192,7 @@ export class IkCommand {
     this.base = requireNamed(model, model.name_bodyadr, model.nbody, config.base, '刚体')
     const prefix = String(config.gripper_joint).slice(0, -'gripper'.length)
     this.gripper = findJoint(model, String(config.gripper_joint))
-    if (this.gripper < 0) throw new Error(`robooh_ik：模型里没有关节「${String(config.gripper_joint)}」`)
+    if (this.gripper < 0) throw new Error(`RoboSim_ik：模型里没有关节「${String(config.gripper_joint)}」`)
     this.jaws = requireNamed(model, model.name_bodyadr, model.nbody, `${prefix}gripper`, '刚体')
     this.markers = this.findMarkers(prefix)
     this.link = this.markers ? (this.model.body_parentid[this.markers[0]?.bead ?? 0] ?? 0) : -1
@@ -207,10 +207,10 @@ export class IkCommand {
     this.jacobianWorks = this.probeJacobian()
 
     this.inputs = ((config.ui as Records | undefined)?.inputs ?? []) as Records[]
-    if (this.inputs.length !== AXES.length) throw new Error('robooh_ik：需要 x、y、z、pitch 四个输入')
+    if (this.inputs.length !== AXES.length) throw new Error('RoboSim_ik：需要 x、y、z、pitch 四个输入')
     for (const input of this.inputs) {
       const axis = String(input.name) as Axis
-      if (!AXES.includes(axis)) throw new Error(`robooh_ik：不认识的输入「${String(input.name)}」`)
+      if (!AXES.includes(axis)) throw new Error(`RoboSim_ik：不认识的输入「${String(input.name)}」`)
       this.sliders.set(axis, { min: Number(input.min), max: Number(input.max), value: Number(input.default) })
     }
     this.grasps = Object.entries((config.grasp ?? {}) as Records).map(([held, value]): Grasp => {
@@ -218,7 +218,7 @@ export class IkCommand {
       return {
         name: held,
         body: requireNamed(model, model.name_bodyadr, model.nbody, held, '刚体'),
-        point: triple(spec.point ?? [0, 0, 0], `robooh_ik：grasp.${held}.point`),
+        point: triple(spec.point ?? [0, 0, 0], `RoboSim_ik：grasp.${held}.point`),
         radius: Number(spec.radius),
         kind: spec.kind === 'connect' ? 'connect' : 'weld',
         equality: requireNamed(model, model.name_eqadr, model.neq, `grip_${prefix}gripper_${held}`, '抓取约束'),
@@ -584,4 +584,4 @@ function write(values: readonly number[], into: Indexable, at: number): void {
 }
 
 /** The one command an arm scene's manifest may name. */
-export const ikPlugin = { commands: { robooh_ik: IkCommand } }
+export const ikPlugin = { commands: { RoboSim_ik: IkCommand } }

@@ -20,7 +20,7 @@ from RoboSim.sim.builder import zip_files
 from RoboSim.sim.onnx import decode_shape
 
 ARM_BUNDLES = {"pick": arm_scenes.pick_build, "fold": arm_scenes.fold_build}
-IK = "robooh_ik"
+IK = "RoboSim_ik"
 
 
 def scene_of(bundle) -> dict:
@@ -44,7 +44,7 @@ def named(root: ET.Element, *tags: str) -> dict[tuple[str, str], ET.Element]:
 
 def term_width(term: dict) -> int:
     """How many numbers an observation term contributes."""
-    if term["name"] == "robooh_joint_state":
+    if term["name"] == "RoboSim_joint_state":
         return len(term.get("joints", [])) * (2 if term.get("joint_vel", True) else 1)
     per_body = {True: 3, "xy": 2, False: 0}[term.get("pos", True)] + (
         4 if term.get("quat") else 1 if term.get("yaw") else 0
@@ -97,7 +97,7 @@ def test_every_name_the_manifest_uses_is_in_the_model_once(make) -> None:
     fed = [
         term
         for term in mdp["observations"]["actor"]
-        if term["name"] == "robooh_joint_state" and term.get("tap", True)
+        if term["name"] == "RoboSim_joint_state" and term.get("tap", True)
     ]
     assert len(fed) == 1
 

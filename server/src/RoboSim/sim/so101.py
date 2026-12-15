@@ -5,7 +5,7 @@ nothing but the standard library: as many copies as the scene needs, each with i
 prefix and mount pose, around the scene's own objects. So one robot file serves the
 single-arm pick and the two-arm fold, and no MJCF is duplicated by hand.
 
-The arm is driven through two mjswan commands, which is what the Sim Host's `robooh_ik`
+The arm is driven through two mjswan commands, which is what the Sim Host's `RoboSim_ik`
 plugin implements (see `ik_command`):
 
   - the arm's command is "put the pinch point there, with the tool pointing so". It carries
@@ -37,7 +37,7 @@ ROBOT_SOURCE = {
     "repo": "TheRobotStudio/SO-ARM100",
     "path": "Simulation/SO101/so101_new_calib.xml",
     "license": "Apache-2.0",
-    "note": "运动学、惯量、限位与执行器增益取自开源模型；外观是 RoboOH-Lab 用基本几何体重画的",
+    "note": "运动学、惯量、限位与执行器增益取自开源模型；外观是 RoboSim 用基本几何体重画的",
 }
 
 #: The five joints from the base outwards, and the jaw.
@@ -183,7 +183,7 @@ def compose_scene(arms: Sequence[Arm], *, objects: str, grasps: Sequence[tuple[s
     """One MJCF: the scene's `objects` (worldbody elements), the arms, and one switched-off
     constraint per (gripper body, graspable body, `GRASP_KINDS`) that a grasp switches on."""
     robot = ET.parse(ROBOT_XML).getroot()
-    scene = ET.Element("mujoco", model="robooh_arm_scene")
+    scene = ET.Element("mujoco", model="RoboSim_arm_scene")
     ET.SubElement(scene, "compiler", angle="radian", autolimits="true")
     ET.SubElement(scene, "option", timestep="0.002", integrator="implicitfast", impratio="10")
 
@@ -211,7 +211,7 @@ def compose_scene(arms: Sequence[Arm], *, objects: str, grasps: Sequence[tuple[s
         world.append(mount)
         # Where the eye finds what the arm was asked for: a bead on the goal point and a short
         # capsule standing for the tool, in a faint pair for a goal the hand is on and an amber
-        # pair for one it is not. The browser's `robooh_ik` places them every control step.
+        # pair for one it is not. The browser's `RoboSim_ik` places them every control step.
         link = _child(mount, "body")
         for suffix, colour in MARKERS:
             link.append(marker(f"{arm.prefix}ik_goal{suffix}", "sphere", "0.009", colour))
@@ -362,7 +362,7 @@ def towel_object() -> str:
 
 
 def ik_command(arm: Arm, grasp: dict[str, Any]) -> dict[str, Any]:
-    """The Sim Host's `robooh_ik` term for one arm: what it aims, how fast, what it may pick up.
+    """The Sim Host's `RoboSim_ik` term for one arm: what it aims, how fast, what it may pick up.
 
     `grasp` is {body: {"point": [x, y, z] in the body's frame, "radius": metres, "kind": …}}."""
     x, y, z, pitch = (REACH[key] for key in ("x", "y", "z", "pitch"))
@@ -406,7 +406,7 @@ def ik_command(arm: Arm, grasp: dict[str, Any]) -> dict[str, Any]:
         },
     ]
     return {
-        "name": "robooh_ik",
+        "name": "RoboSim_ik",
         "site": arm.site,
         "joints": arm.joints,
         "gripper_joint": arm.gripper_joint,

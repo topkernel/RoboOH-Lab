@@ -12,7 +12,7 @@ import math
 from typing import Any
 
 from .builder import Builtin
-from .models import ControlBinding, PolicyMeta, RoboohBuild, SceneMeta
+from .models import ControlBinding, PolicyMeta, RoboSimBuild, SceneMeta
 from .so101 import (
     ARM_CONTROL_DT,
     ARM_SPEC_VERSION,
@@ -44,7 +44,7 @@ from .so101 import (
 )
 
 SCENE_LICENSE = "MIT"
-SCENE_SOURCE = {"kind": "builtin", "repo": "RoboOH-Lab", "path": "assets/robots/so101/so101.xml"}
+SCENE_SOURCE = {"kind": "builtin", "repo": "RoboSim", "path": "assets/robots/so101/so101.xml"}
 
 ROBOT_SIMPLIFICATIONS = [
     "抓取用约束代替指尖摩擦：夹爪闭合且捏合点在物体旁即视为抓住，松开即放开",
@@ -74,7 +74,7 @@ def _document(scene: dict[str, Any]) -> dict[str, Any]:
     return {
         "format": 11,
         "version": "0.14.0",
-        "projects": [{"id": "robooh", "name": "RoboOH-Lab", "default": True, "scenes": [scene]}],
+        "projects": [{"id": "robosim", "name": "RoboSim", "default": True, "scenes": [scene]}],
     }
 
 
@@ -174,15 +174,15 @@ def pick_build() -> Builtin:
         "id": "mdp_pick",
         "observations": {
             "actor": [
-                {"name": "robooh_joint_state", "joints": obs_joints},
-                {"name": "robooh_body_state", "bodies": ["cube"], "sites": ["goal"]},
+                {"name": "RoboSim_joint_state", "joints": obs_joints},
+                {"name": "RoboSim_body_state", "bodies": ["cube"], "sites": ["goal"]},
             ]
         },
         "actions": arm_actions(arm),
         "commands": {arm.arm_command: ik_command(arm, grasp), arm.grip_command: gripper_command(arm)},
         "terminations": {
             "placed": {
-                "name": "robooh_at_site",
+                "name": "RoboSim_at_site",
                 "params": {
                     "body": "cube",
                     "site": "goal",
@@ -194,9 +194,9 @@ def pick_build() -> Builtin:
             "time_out": {"native": "time_out", "time_out": True, "episode_length_s": 45},
         },
         "events": [
-            {"name": "robooh_reset_joints", "params": reset_arm(arm)},
+            {"name": "RoboSim_reset_joints", "params": reset_arm(arm)},
             {
-                "name": "robooh_reset_free",
+                "name": "RoboSim_reset_free",
                 "params": {
                     "cube": {
                         "pos": [CUBE_START[0], CUBE_START[1], TABLE_Z + CUBE_HALF + 0.0005],
@@ -245,7 +245,7 @@ def pick_build() -> Builtin:
         rua={
             "summary": "臂名 arm。move 的 pose 是捏合点在世界系下的位姿 [x, y, z, roll, pitch, yaw]，"
             "单位米与弧度（固定轴 XYZ）。这个世界系就是臂的底座系：x 向前、y 向左、z 向上，桌面在 z=-0.28，"
-            "方块与目标区都在 robooh.json 的 reset 与终止条件里。" + AGENT_TILT,
+            "方块与目标区都在 RoboSim.json 的 reset 与终止条件里。" + AGENT_TILT,
             "arms": {
                 "arm": {
                     "kind": "ik",
@@ -275,7 +275,7 @@ def pick_build() -> Builtin:
             "default_task": "把方块放到绿色目标区",
         },
     )
-    build = RoboohBuild(
+    build = RoboSimBuild(
         id="builtin_arm101_pick",
         name="机械臂抓取（内置示例）",
         kind="builtin",
@@ -336,7 +336,7 @@ def fold_build() -> Builtin:
         commands[arm.arm_command] = ik_command(arm, points)
         commands[arm.grip_command] = gripper_command(arm)
         actions.update(arm_actions(arm))
-        events.append({"name": "robooh_reset_joints", "params": reset_arm(arm)})
+        events.append({"name": "RoboSim_reset_joints", "params": reset_arm(arm)})
         joints.extend(arm.all_joints)
         obs_order.extend(arm.all_joints)
     obs_order += ["fold_1", "fold_2", "towel_x", "towel_y", "towel_yaw"]
@@ -344,22 +344,22 @@ def fold_build() -> Builtin:
         "id": "mdp_fold",
         "observations": {
             "actor": [
-                {"name": "robooh_joint_state", "joints": joints, "joint_vel": False},
+                {"name": "RoboSim_joint_state", "joints": joints, "joint_vel": False},
                 # The first joint term already feeds the state tap once a step; this one must not.
                 {
-                    "name": "robooh_joint_state",
+                    "name": "RoboSim_joint_state",
                     "joints": ["fold_1", "fold_2"],
                     "joint_vel": False,
                     "tap": False,
                 },
-                {"name": "robooh_body_state", "bodies": ["towel_1"], "pos": "xy", "yaw": True},
+                {"name": "RoboSim_body_state", "bodies": ["towel_1"], "pos": "xy", "yaw": True},
             ]
         },
         "actions": actions,
         "commands": commands,
         "terminations": {
             "folded": {
-                "name": "robooh_joint_window",
+                "name": "RoboSim_joint_window",
                 "params": {
                     "joints": ["fold_1", "fold_2"],
                     "min": -3.6,
@@ -373,7 +373,7 @@ def fold_build() -> Builtin:
         "events": [
             *events,
             {
-                "name": "robooh_reset_free",
+                "name": "RoboSim_reset_free",
                 "params": {
                     "towel": {
                         "pos": [-PANEL[0] * 1.5, 0.0, TABLE_Z + TOWEL_THICKNESS / 2 + 0.001],
@@ -472,7 +472,7 @@ def fold_build() -> Builtin:
             "default_task": "两条臂接力把毛巾三折",
         },
     )
-    build = RoboohBuild(
+    build = RoboSimBuild(
         id="builtin_arm101_fold",
         name="双臂叠毛巾（内置示例）",
         kind="builtin",

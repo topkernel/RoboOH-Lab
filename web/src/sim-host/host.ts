@@ -97,7 +97,7 @@ const lastHeld = (keys: Map<string, ControlBinding>): ControlBinding | undefined
 
 const clamp = (value: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, value))
 
-/** The RoboOH terms a scene's manifest may name: those every scene has, and the arm scenes' own. */
+/** The RoboSim terms a scene's manifest may name: those every scene has, and the arm scenes' own. */
 const allPlugins: EnginePlugins = {
   observations: { ...plugins.observations, ...armPlugins.observations },
   terminations: { ...plugins.terminations, ...armPlugins.terminations },
@@ -126,7 +126,7 @@ function mentionsTerm(value: unknown, name: string): boolean {
 
 /** The observation group the step is recorded through, beside a policy that has no term of
  * ours in what it sees. */
-const SIDE_GROUP = 'robooh'
+const SIDE_GROUP = 'robosim'
 
 /**
  * A bundle that mjswan's Builder traced states the whole of its policy's input, so nothing can
@@ -140,9 +140,9 @@ const SIDE_GROUP = 'robooh'
 function withSideTap(policy: PolicyInput | null): PolicyInput | null {
   const observations = policy?.config.observations
   if (!policy || !observations || !('actor' in observations)) return policy
-  if (mentionsTerm(observations, 'robooh_joint_state')) return policy
+  if (mentionsTerm(observations, 'RoboSim_joint_state')) return policy
   const commands = Object.keys(policy.config.commands ?? {})
-  const term: Record<string, unknown> = { name: 'robooh_joint_state' }
+  const term: Record<string, unknown> = { name: 'RoboSim_joint_state' }
   if (commands.length === 1) term.command = commands[0]
   const driven = Object.values(policy.config.actions ?? {}).flatMap((action) => {
     const names = (action as { actuator_names?: unknown } | null)?.actuator_names
@@ -195,7 +195,7 @@ function policyNames(policy: PolicyInput | null): string[] {
   return policy?.config.policy_joint_names ?? []
 }
 
-/** The joints the policy is shown, i.e. those the benches can plot: the RoboOH observation's
+/** The joints the policy is shown, i.e. those the benches can plot: the RoboSim observation's
  *  own list where there is one, else the joints it acts with. */
 function observedJoints(policy: PolicyInput | null): string[] {
   const sections = Object.values(policy?.config.observations ?? {})
@@ -203,7 +203,7 @@ function observedJoints(policy: PolicyInput | null): string[] {
     const entries = Array.isArray(section) ? section : ((section as { components?: unknown[] })?.components ?? [])
     for (const entry of entries) {
       const term = entry as { name?: unknown; joints?: unknown } | null
-      if (term?.name === 'robooh_joint_state' && Array.isArray(term.joints)) {
+      if (term?.name === 'RoboSim_joint_state' && Array.isArray(term.joints)) {
         const joints = term.joints.filter((joint): joint is string => typeof joint === 'string')
         if (joints.length > 0) return joints
       }
@@ -217,7 +217,7 @@ export class SimHost {
   private loaded: Loaded | null = null
   private meta: SceneMeta | null = null
   private controlDt = 0
-  /** "event" when the MDP has the RoboOH reset term, else the engine's episode counter. */
+  /** "event" when the MDP has the RoboSim reset term, else the engine's episode counter. */
   private resetReporting: 'event' | 'engine' = 'engine'
   private lastLoad: LoadRequest | null = null
 
@@ -373,7 +373,7 @@ export class SimHost {
         if (!model) return []
         const bytes = typeof model === 'function' ? await model() : model
         const files: SceneFile[] = [
-          { name: '场景的定义（robooh.json 里这个场景的部分）', text: JSON.stringify(this.meta, null, 2) },
+          { name: '场景的定义（RoboSim.json 里这个场景的部分）', text: JSON.stringify(this.meta, null, 2) },
         ]
         for (const [name, text] of Object.entries(await readMjz(bytes))) files.push({ name, text })
         return files
@@ -575,7 +575,7 @@ export class SimHost {
 
     const [document, build] = await Promise.all([
       fetchJson(`${baseUrl}manifest.json`, '场景包的 manifest.json'),
-      fetchJson(`${baseUrl}robooh.json`, '场景包的 robooh.json').catch(() => null),
+      fetchJson(`${baseUrl}RoboSim.json`, '场景包的 RoboSim.json').catch(() => null),
     ])
     const catalog: Catalog = (await loadManifestReader()).parseManifest(
       document as object,
@@ -614,12 +614,12 @@ export class SimHost {
       .filter((seconds) => seconds > 0)
     this.episodeLengthS = limits.length > 0 ? Math.min(...limits) : null
     this.lastEnd = null
-    // The bodies whose position the policy observes, through the RoboOH observation term.
+    // The bodies whose position the policy observes, through the RoboSim observation term.
     this.observedBodies = Object.values(policyInput?.config.observations ?? {}).flatMap((section) => {
       const entries = Array.isArray(section) ? section : ((section as { components?: unknown[] })?.components ?? [])
       return entries.flatMap((entry) => {
         const term = entry as { name?: unknown; bodies?: unknown }
-        return term?.name === 'robooh_body_state' && Array.isArray(term.bodies)
+        return term?.name === 'RoboSim_body_state' && Array.isArray(term.bodies)
           ? term.bodies.filter((body): body is string => typeof body === 'string')
           : []
       })
@@ -652,7 +652,7 @@ export class SimHost {
     }
 
     this.meta = sceneMeta
-    this.resetReporting = mentionsTerm(policyInput?.config.events, 'robooh_reset_joints') ? 'event' : 'engine'
+    this.resetReporting = mentionsTerm(policyInput?.config.events, 'RoboSim_reset_joints') ? 'event' : 'engine'
     this.readCommands(policyInput, engine.getState())
     this.base.clear()
     this.held.clear()
@@ -865,7 +865,7 @@ export class SimHost {
     if (script) this.nextEpisode()
   }
 
-  /** The arms a script may move: those the scene's `rua` drives through `robooh_ik`, by name. */
+  /** The arms a script may move: those the scene's `rua` drives through `RoboSim_ik`, by name. */
   private scriptArms(): Record<string, ScriptArm> {
     const arms: Record<string, ScriptArm> = {}
     for (const [name, spec] of Object.entries(this.meta?.rua?.arms ?? {})) {
@@ -889,7 +889,7 @@ export class SimHost {
     return arms
   }
 
-  /** The scene's `robooh_ik` term answering to the command group named, looked up as it is used. */
+  /** The scene's `RoboSim_ik` term answering to the command group named, looked up as it is used. */
   private armTerm(command: string): IkCommand {
     const term = ikTerms.get(command)
     if (!term) throw new SimHostError('no_ik', `场景要求逆运动学指令项「${command}」，引擎里却没有它`)
@@ -1126,7 +1126,7 @@ export class SimHost {
     const fresh = this.freshActivity(mdp.activity)
     const closed = tracker.lastClosed
     // The engine's log names a termination by its key in the document ("fallen"), which is
-    // what the page knows it by; the RoboOH term only knows its own class's name.
+    // what the page knows it by; the RoboSim term only knows its own class's name.
     const byLog = [...fresh].reverse().find(isAnEnding)
     const ended = byLog?.name ?? closed?.endedBy?.term ?? null
     if (!closed || !ended || this.reportedEnds.has(closed.episode)) return
@@ -1183,7 +1183,7 @@ export class SimHost {
 
   private features(policy: PolicyInput | null, state: MjswanEngineState): SimFeature[] {
     const meta = this.meta
-    const hasState = mentionsTerm(policy?.config.observations, 'robooh_joint_state')
+    const hasState = mentionsTerm(policy?.config.observations, 'RoboSim_joint_state')
     const hasEpisodes = state.mdp.terminations.length > 0
     const list: SimFeature[] = []
     if (meta?.controls.length) list.push('keyboard')

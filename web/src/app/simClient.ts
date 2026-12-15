@@ -48,7 +48,7 @@ export class SimClient {
 
   constructor() {
     this.frame = document.createElement('iframe')
-    this.frame.className = 'robooh-viewport'
+    this.frame.className = 'RoboSim-viewport'
     this.frame.title = '仿真视口'
     this.frame.src = `${import.meta.env.BASE_URL}sim-host.html`
     window.addEventListener('message', this.receive)

@@ -24,5 +24,5 @@ async function readJson<T>(url: string): Promise<T> {
 /** Every build the site hosts, in the index's order: the introduction's scene first. */
 export async function fetchBuilds(): Promise<BuildMeta[]> {
   const index = await readJson<{ builds: string[] }>(`${base}/index.json`)
-  return Promise.all(index.builds.map((id) => readJson<BuildMeta>(`${base}/${id}/robooh.json`)))
+  return Promise.all(index.builds.map((id) => readJson<BuildMeta>(`${base}/${id}/RoboSim.json`)))
 }

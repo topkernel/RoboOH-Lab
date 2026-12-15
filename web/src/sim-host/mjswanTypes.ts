@@ -161,7 +161,7 @@ export interface MjswanModule {
 
 // ── mjswan/manifest ──────────────────────────────────────────────────────────────────────
 
-/** Maps a checked document-relative path (e.g. `robooh/cartpole/scene.mjz`) to bytes. */
+/** Maps a checked document-relative path (e.g. `robosim/cartpole/scene.mjz`) to bytes. */
 export type ByteSource = (relPath: string) => Bytes
 
 export interface ManifestPolicyEntry {

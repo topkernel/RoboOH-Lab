@@ -16,7 +16,7 @@ checked in closed loop, exactly as the browser applies it (`tanh(W·x)`, force l
   - policy on,  3 m/s shove                falls (the controller's documented limit)
   - arrow keys, 20 random starts and key sequences   0 / 20 falls, each on its final target
 
-Three terms of the scene's MDP are RoboOH plugins, which the Sim Host registers by name:
+Three terms of the scene's MDP are RoboSim plugins, which the Sim Host registers by name:
 the observation (joint state plus the person's commands), the termination (pole past its
 limit) and the reset event (a random start tilt, so that "policy off" is not a frozen pole).
 """
@@ -27,7 +27,7 @@ from typing import Any
 
 from ..settings import REPO_ROOT
 from .builder import Builtin
-from .models import ControlBinding, PolicyMeta, RoboohBuild, SceneMeta
+from .models import ControlBinding, PolicyMeta, RoboSimBuild, SceneMeta
 from .onnx import linear_tanh_model
 
 CARTPOLE_SPEC_VERSION = "10"
@@ -64,7 +64,7 @@ CARTPOLE_CONTROL_DT = 0.02
 #: The joint the policy drives, and the joints it is shown. They differ: the pole's hinge has
 #: no actuator, and the engine maps a policy's joints to actuators only when every one of them
 #: has an actuator, so `policy_joint_names` must list the slider alone. The hinge is read by
-#: the RoboOH observation term, which takes joint names of its own.
+#: the RoboSim observation term, which takes joint names of its own.
 CARTPOLE_ACTUATED_JOINTS = ["slider"]
 CARTPOLE_OBSERVED_JOINTS = ["slider", "hinge"]
 
@@ -84,9 +84,9 @@ CARTPOLE_COMMAND_INPUTS = [
 
 CARTPOLE_MDP: dict[str, Any] = {
     "id": "mdp_cartpole",
-    # The RoboOH Sim Host registers these plugin terms by name when it loads the bundle.
+    # The RoboSim Sim Host registers these plugin terms by name when it loads the bundle.
     "observations": {
-        "actor": [{"name": "robooh_joint_state", "joints": CARTPOLE_OBSERVED_JOINTS, "command": "drive"}]
+        "actor": [{"name": "RoboSim_joint_state", "joints": CARTPOLE_OBSERVED_JOINTS, "command": "drive"}]
     },
     # mjswan matches `actuator_names` against the names of the POLICY'S joints, i.e. those
     # in `policy_joint_names` (mjlab's `find_joints_by_actuator_names`), not against the
@@ -101,11 +101,11 @@ CARTPOLE_MDP: dict[str, Any] = {
     },
     "commands": {"drive": {"name": "UiCommand", "ui": {"inputs": CARTPOLE_COMMAND_INPUTS}}},
     "terminations": {
-        "fallen": {"name": "robooh_joint_limit", "params": {"joint": "hinge", "limit": CARTPOLE_FALL_ANGLE}}
+        "fallen": {"name": "RoboSim_joint_limit", "params": {"joint": "hinge", "limit": CARTPOLE_FALL_ANGLE}}
     },
     "events": [
         {
-            "name": "robooh_reset_joints",
+            "name": "RoboSim_reset_joints",
             "params": {
                 "position": {"hinge": {"magnitude": [0.05, 0.2]}},
                 "velocity": {"slider": [-0.3, 0.3]},
@@ -141,7 +141,7 @@ def cartpole_policies() -> dict[str, bytes]:
     }
 
 
-def cartpole_build() -> tuple[RoboohBuild, dict[str, Any], dict[str, bytes]]:
+def cartpole_build() -> tuple[RoboSimBuild, dict[str, Any], dict[str, bytes]]:
     """(build metadata, document manifest fragment, policy ONNX files) for the built-in cart-pole."""
     contract = dict(CARTPOLE_CONTRACT)
     policies = [
@@ -181,12 +181,12 @@ def cartpole_build() -> tuple[RoboohBuild, dict[str, Any], dict[str, bytes]]:
             ("KeyD", "向右走", 1.0),
         )
     ]
-    build = RoboohBuild(
+    build = RoboSimBuild(
         id="builtin_cartpole",
         name="倒立摆（内置示例）",
         kind="builtin",
         description="小车在短轨道上滑行，车顶铰接一根杆。平衡控制器不断推小车来接住倒下的杆。",
-        source={"kind": "builtin", "repo": "RoboOH-Lab", "path": "assets/scenes/cartpole/scene.xml"},
+        source={"kind": "builtin", "repo": "RoboSim", "path": "assets/scenes/cartpole/scene.xml"},
         spec_version=CARTPOLE_SPEC_VERSION,
         scenes=[
             SceneMeta(
@@ -248,8 +248,8 @@ def cartpole_build() -> tuple[RoboohBuild, dict[str, Any], dict[str, bytes]]:
         "version": "0.14.0",
         "projects": [
             {
-                "id": "robooh",
-                "name": "RoboOH-Lab",
+                "id": "robosim",
+                "name": "RoboSim",
                 "default": True,
                 "scenes": [
                     {

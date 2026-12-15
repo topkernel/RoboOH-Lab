@@ -26,13 +26,13 @@ type Records = Record<string, unknown>
 // ── observations --------------------------------------------------------------------------------
 
 /**
- * `robooh_body_state` — where bodies and sites are, for a policy to see what is not a joint.
+ * `RoboSim_body_state` — where bodies and sites are, for a policy to see what is not a joint.
  *
- *   { "name": "robooh_body_state", "bodies": ["cube"], "sites": ["goal"] }
+ *   { "name": "RoboSim_body_state", "bodies": ["cube"], "sites": ["goal"] }
  *
  * Each body gives its position (all three; the first two with `"pos": "xy"`; none with
  * `"pos": false`), then either `"quat": true` or `"yaw": true` if asked for; each site gives
- * its position. This term records nothing: `robooh_joint_state` does, once per step.
+ * its position. This term records nothing: `RoboSim_joint_state` does, once per step.
  */
 export class BodyStateObservation {
   readonly size: number
@@ -45,11 +45,11 @@ export class BodyStateObservation {
   constructor(runner: Runner, config: Records) {
     const context = runner.getContext()
     const model = context?.mjModel
-    if (!model || !context?.mjData) throw new Error('robooh_body_state：构造时拿不到 MuJoCo 模型')
+    if (!model || !context?.mjData) throw new Error('RoboSim_body_state：构造时拿不到 MuJoCo 模型')
     this.data = context.mjData
     const position = config.pos ?? true
     this.positionWidth = position === true ? 3 : position === 'xy' ? 2 : 0
-    if (config.quat && config.yaw) throw new Error('robooh_body_state：quat 与 yaw 只能要一个')
+    if (config.quat && config.yaw) throw new Error('RoboSim_body_state：quat 与 yaw 只能要一个')
     this.extraWidth = config.quat ? 4 : config.yaw ? 1 : 0
     this.bodies = strings(config.bodies).map((name) =>
       requireNamed(model, model.name_bodyadr, model.nbody, name, '刚体'),
@@ -114,9 +114,9 @@ abstract class Condition {
 }
 
 /**
- * `robooh_at_site` — the episode ends once a body rests within `radius` of a site, released.
+ * `RoboSim_at_site` — the episode ends once a body rests within `radius` of a site, released.
  *
- *   { "name": "robooh_at_site", "params": { "body": "cube", "site": "goal", "radius": 0.05,
+ *   { "name": "RoboSim_at_site", "params": { "body": "cube", "site": "goal", "radius": 0.05,
  *     "release_joint": "gripper", "release_above": 0.9 } }
  *
  * Requiring the open jaw is what makes it "put down" rather than "carried over the goal".
@@ -127,12 +127,12 @@ export class AtSiteTermination extends Condition {
   private readonly radius: number
 
   constructor(runner: Runner, config: { name: string; params?: Records }) {
-    super(runner, config, 'robooh_at_site')
+    super(runner, config, 'RoboSim_at_site')
     const params = config.params ?? {}
     this.body = requireNamed(this.model, this.model.name_bodyadr, this.model.nbody, params.body, '刚体')
     this.site = requireNamed(this.model, this.model.name_siteadr, this.model.nsite, params.site, '站点')
     this.radius = Number(params.radius)
-    if (!(this.radius > 0)) throw new Error('robooh_at_site：params.radius 必须是正数')
+    if (!(this.radius > 0)) throw new Error('RoboSim_at_site：params.radius 必须是正数')
   }
 
   protected satisfied(): boolean {
@@ -141,9 +141,9 @@ export class AtSiteTermination extends Condition {
 }
 
 /**
- * `robooh_joint_window` — the episode ends once every named joint lies within [min, max], released.
+ * `RoboSim_joint_window` — the episode ends once every named joint lies within [min, max], released.
  *
- *   { "name": "robooh_joint_window", "params": { "joints": ["fold_1", "fold_2"],
+ *   { "name": "RoboSim_joint_window", "params": { "joints": ["fold_1", "fold_2"],
  *     "min": -3.6, "max": -2.7, "release_joint": "left_gripper", "release_above": 0.9 } }
  */
 export class JointWindowTermination extends Condition {
@@ -152,17 +152,17 @@ export class JointWindowTermination extends Condition {
   private readonly max: number
 
   constructor(runner: Runner, config: { name: string; params?: Records }) {
-    super(runner, config, 'robooh_joint_window')
+    super(runner, config, 'RoboSim_joint_window')
     const params = config.params ?? {}
     this.min = Number(params.min)
     this.max = Number(params.max)
     this.addresses = strings(params.joints).map((name) => {
       const joint = findJoint(this.model, name)
-      if (joint < 0) throw new Error(`robooh_joint_window：模型里没有关节「${name}」`)
+      if (joint < 0) throw new Error(`RoboSim_joint_window：模型里没有关节「${name}」`)
       return this.model.jnt_qposadr[joint] ?? 0
     })
     if (this.addresses.length === 0 || !(this.min <= this.max)) {
-      throw new Error('robooh_joint_window：params 需要 joints，以及 min ≤ max')
+      throw new Error('RoboSim_joint_window：params 需要 joints，以及 min ≤ max')
     }
   }
 
@@ -193,16 +193,16 @@ function pair(value: unknown): [number, number] {
 }
 
 /**
- * `robooh_reset_free` — at every episode start, put a free-floating thing back, a little
+ * `RoboSim_reset_free` — at every episode start, put a free-floating thing back, a little
  * differently each time.
  *
- *   { "name": "robooh_reset_free",
+ *   { "name": "RoboSim_reset_free",
  *     "params": { "cube": { "pos": [0.2, -0.05, -0.26], "xy": [[-0.03, 0.03], [-0.04, 0.04]],
  *                          "yaw_deg": [-180, 180] } } }
  *
  * `pos` is where it goes, `xy` how far each of the first two coordinates may stray, `yaw_deg`
  * how it may be turned about the vertical. It lands level and at rest. Runs where the engine
- * already resets, beside `robooh_reset_joints`, which is the term reporting the episode's start.
+ * already resets, beside `RoboSim_reset_joints`, which is the term reporting the episode's start.
  */
 export class ResetFreeEvent {
   private readonly starts: [name: string, start: FreeStart][] = []
@@ -214,22 +214,22 @@ export class ResetFreeEvent {
       this.starts.push([
         name,
         {
-          position: triple(spec.pos, `robooh_reset_free：${name}.pos`),
+          position: triple(spec.pos, `RoboSim_reset_free：${name}.pos`),
           spread: [pair(spread[0]), pair(spread[1])],
           yaw: pair(spec.yaw_deg),
         },
       ])
     }
-    if (this.starts.length === 0) throw new Error('robooh_reset_free：params 里没有要复位的自由关节')
+    if (this.starts.length === 0) throw new Error('RoboSim_reset_free：params 里没有要复位的自由关节')
   }
 
   onReset(context: ResetContext): void {
     const { mjModel, mjData } = context
-    if (!mjModel || !mjData) throw new Error('robooh_reset_free：重置时拿不到 MuJoCo 模型')
+    if (!mjModel || !mjData) throw new Error('RoboSim_reset_free：重置时拿不到 MuJoCo 模型')
     const draw = ([low, high]: [number, number]): number => low + random.next() * (high - low)
     for (const [name, start] of this.starts) {
       const joint = findJoint(mjModel, name)
-      if (joint < 0) throw new Error(`robooh_reset_free：模型里没有关节「${name}」`)
+      if (joint < 0) throw new Error(`RoboSim_reset_free：模型里没有关节「${name}」`)
       const address = mjModel.jnt_qposadr[joint] ?? 0
       const velocity = mjModel.jnt_dofadr[joint] ?? 0
       const yaw = DEG * draw(start.yaw)
@@ -247,7 +247,7 @@ export class ResetFreeEvent {
 
 /** What an arm scene's manifest may name, beside the terms every scene has in `plugins`. */
 export const armPlugins = {
-  observations: { robooh_body_state: BodyStateObservation },
-  terminations: { robooh_at_site: AtSiteTermination, robooh_joint_window: JointWindowTermination },
-  events: { robooh_reset_free: ResetFreeEvent },
+  observations: { RoboSim_body_state: BodyStateObservation },
+  terminations: { RoboSim_at_site: AtSiteTermination, RoboSim_joint_window: JointWindowTermination },
+  events: { RoboSim_reset_free: ResetFreeEvent },
 }

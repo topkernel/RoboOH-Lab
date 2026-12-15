@@ -1,4 +1,4 @@
-"""The Sim Host's `robooh_ik` control law, in Python, for rehearsing the arm scenes with MuJoCo.
+"""The Sim Host's `RoboSim_ik` control law, in Python, for rehearsing the arm scenes with MuJoCo.
 
 The front end runs this same law in the browser; the backend's tests run it here against the
 scenes it composes, which is how a scene's choreography is known to work before it is written
@@ -14,7 +14,7 @@ import pytest
 
 from RoboSim.sim import so101
 
-#: The most a direction error counts for, in radians, as in the browser's `robooh_ik`.
+#: The most a direction error counts for, in radians, as in the browser's `RoboSim_ik`.
 TURN_CAP = 0.3
 
 #: Real MuJoCo and NumPy once a rehearsal has asked for them; the helper below uses them.
@@ -33,7 +33,7 @@ def needs_mujoco() -> tuple[Any, Any]:
 
 
 class ArmController:
-    """What the Sim Host's `robooh_ik` term does each control step, for one arm."""
+    """What the Sim Host's `RoboSim_ik` term does each control step, for one arm."""
 
     def __init__(self, model, data, arm: so101.Arm, grasp: dict) -> None:
         self.m, self.d, self.arm = model, data, arm

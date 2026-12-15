@@ -52,7 +52,7 @@ const FINISH_STATUSES = ['success', 'failure', 'give_up']
 export interface ToolContext {
   /** The scene's `rua` binding: the arms a call may address, by name. */
   rua: { arms: Record<string, RuaArm> } | null
-  /** The `robooh_ik` term behind a command group; throws when the scene has none. */
+  /** The `RoboSim_ik` term behind a command group; throws when the scene has none. */
   arm(command: string): IkCommand
   /** An input's bounds, and what it is set to now. */
   limits(id: string): [number, number]

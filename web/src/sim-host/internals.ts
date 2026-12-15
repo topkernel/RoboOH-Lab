@@ -99,26 +99,26 @@ export class InternalsPanel {
     /** Told whenever the panel opens or closes, by whichever hand. */
     private readonly onChange: (open: boolean) => void = () => undefined,
   ) {
-    this.button = el('button', 'robooh-internals-toggle', '看内部')
+    this.button = el('button', 'RoboSim-internals-toggle', '看内部')
     this.button.type = 'button'
     this.button.title = '这一刻的数字、场景文件和正在运行的代码（快捷键 I）'
     this.button.setAttribute('aria-expanded', 'false')
-    this.button.setAttribute('aria-controls', 'robooh-internals')
+    this.button.setAttribute('aria-controls', 'RoboSim-internals')
     this.button.addEventListener('click', () => this.toggle())
 
-    const close = el('button', 'robooh-internals-close', '收起')
+    const close = el('button', 'RoboSim-internals-close', '收起')
     close.type = 'button'
     close.addEventListener('click', () => this.hide())
-    const head = el('header', 'robooh-internals-head')
+    const head = el('header', 'RoboSim-internals-head')
     head.append(
       el('strong', '', '看内部'),
-      el('p', 'robooh-internals-lead', '画面里正在发生的事，连同它的数字、场景文件和正在运行的代码。'),
+      el('p', 'RoboSim-internals-lead', '画面里正在发生的事，连同它的数字、场景文件和正在运行的代码。'),
       close,
     )
-    this.body = el('div', 'robooh-internals-body')
-    this.drawer = el('aside', 'robooh-internals')
+    this.body = el('div', 'RoboSim-internals-body')
+    this.drawer = el('aside', 'RoboSim-internals')
     this.drawer.hidden = true
-    this.drawer.id = 'robooh-internals'
+    this.drawer.id = 'RoboSim-internals'
     this.drawer.setAttribute('aria-label', '看内部')
     this.drawer.append(head, this.body)
     viewport.append(this.button, this.drawer)
@@ -236,7 +236,7 @@ function idleLoop(): LoopView {
 // -- the sections ----------------------------------------------------------------------------------
 
 function sceneSection(scene: SceneView): HTMLElement {
-  const section = el('details', 'robooh-internals-section')
+  const section = el('details', 'RoboSim-internals-section')
   section.open = true
   section.append(el('summary', '', `场景：${scene.name}`))
   const facts: [string, string][] = [
@@ -249,8 +249,8 @@ function sceneSection(scene: SceneView): HTMLElement {
   if (scene.reset?.note) facts.push(['要知道', scene.reset.note])
   section.append(factList(facts))
   if (scene.simplifications.length > 0) {
-    const left = el('p', 'robooh-internals-label', '这个场景省略了什么')
-    const list = el('ul', 'robooh-internals-list')
+    const left = el('p', 'RoboSim-internals-label', '这个场景省略了什么')
+    const list = el('ul', 'RoboSim-internals-list')
     for (const line of scene.simplifications) list.append(el('li', '', line))
     section.append(left, list)
   }
@@ -264,17 +264,17 @@ function describePolicy(policy: SceneView['policy']): string {
 }
 
 function loopSection(read: () => LoopView, updates: Update[]): HTMLElement {
-  const section = el('details', 'robooh-internals-section')
+  const section = el('details', 'RoboSim-internals-section')
   section.open = true
   section.append(el('summary', '', '这一步：观测 → 策略 → 动作 → 物理 → 终止判定'))
 
   // The loop as five boxes, each saying what went through it.
-  const boxes = el('div', 'robooh-internals-strip')
-  const obs = el('span', 'robooh-internals-node')
-  const policy = el('span', 'robooh-internals-node')
-  const action = el('span', 'robooh-internals-node')
-  const physics = el('span', 'robooh-internals-node')
-  const ends = el('span', 'robooh-internals-node')
+  const boxes = el('div', 'RoboSim-internals-strip')
+  const obs = el('span', 'RoboSim-internals-node')
+  const policy = el('span', 'RoboSim-internals-node')
+  const action = el('span', 'RoboSim-internals-node')
+  const physics = el('span', 'RoboSim-internals-node')
+  const ends = el('span', 'RoboSim-internals-node')
   for (const node of [obs, policy, action]) boxes.append(node, el('i', '', '→'))
   boxes.append(physics, el('i', '', '→'), ends)
   section.append(boxes)
@@ -289,7 +289,7 @@ function loopSection(read: () => LoopView, updates: Update[]): HTMLElement {
     ends.classList.toggle('is-on', held.length > 0)
   })
 
-  const status = el('p', 'robooh-internals-status')
+  const status = el('p', 'RoboSim-internals-status')
   section.append(status)
   updates.push(() => {
     const loop = read()
@@ -338,8 +338,8 @@ function vector(
   rows: number,
   updates: Update[],
 ): HTMLElement {
-  const block = el('div', 'robooh-internals-block')
-  block.append(el('p', 'robooh-internals-label', title))
+  const block = el('div', 'RoboSim-internals-block')
+  block.append(el('p', 'RoboSim-internals-label', title))
   const grid = table(['#', '含义', '值'], rows, 3)
   updates.push(() => {
     const names = readNames()
@@ -350,7 +350,7 @@ function vector(
     for (let k = 0; k < count; k++) {
       grid.cells[k]?.[0]?.replaceChildren(el('span', '', String(k + 1)))
       grid.cells[k]?.[1]?.replaceChildren(el('span', '', names[k] ?? '—'))
-      grid.cells[k]?.[2]?.replaceChildren(el('span', 'robooh-internals-num', number(values[k])))
+      grid.cells[k]?.[2]?.replaceChildren(el('span', 'RoboSim-internals-num', number(values[k])))
     }
   })
   block.append(grid.root)
@@ -359,10 +359,10 @@ function vector(
 
 function commandsTable(read: () => LoopView['commands'], updates: Update[]): HTMLElement {
   const commands = read()
-  const block = el('div', 'robooh-internals-block')
-  block.append(el('p', 'robooh-internals-label', '指令项：按键、演示脚本和对话指令写的都是这些'))
+  const block = el('div', 'RoboSim-internals-block')
+  block.append(el('p', 'RoboSim-internals-label', '指令项：按键、演示脚本和对话指令写的都是这些'))
   if (commands.length === 0) {
-    block.append(el('p', 'robooh-internals-empty', '这个场景没有指令项'))
+    block.append(el('p', 'RoboSim-internals-empty', '这个场景没有指令项'))
     return block
   }
   const grid = table(['指令', '此刻的值', '范围'], commands.length, 3)
@@ -370,13 +370,13 @@ function commandsTable(read: () => LoopView['commands'], updates: Update[]): HTM
   commands.forEach(({ min, max }, k) =>
     grid.cells[k]?.[2]?.append(
       bars[k] ?? el('span'),
-      el('span', 'robooh-internals-bar-limits', `${limit(min)} … ${limit(max)}`),
+      el('span', 'RoboSim-internals-bar-limits', `${limit(min)} … ${limit(max)}`),
     ),
   )
   updates.push(() => {
     read().forEach((command, k) => {
       grid.cells[k]?.[0]?.replaceChildren(el('span', '', `${command.label}（${command.id}）`))
-      grid.cells[k]?.[1]?.replaceChildren(el('span', 'robooh-internals-num', number(command.value)))
+      grid.cells[k]?.[1]?.replaceChildren(el('span', 'RoboSim-internals-num', number(command.value)))
       bars[k]?.set(command.value)
     })
   })
@@ -385,10 +385,10 @@ function commandsTable(read: () => LoopView['commands'], updates: Update[]): HTM
 }
 
 function terminationsTable(read: () => LoopView['terminations'], updates: Update[]): HTMLElement {
-  const block = el('div', 'robooh-internals-block')
-  block.append(el('p', 'robooh-internals-label', '终止条件：任何一条成立，这一回合就结束'))
+  const block = el('div', 'RoboSim-internals-block')
+  block.append(el('p', 'RoboSim-internals-label', '终止条件：任何一条成立，这一回合就结束'))
   if (read().length === 0) {
-    block.append(el('p', 'robooh-internals-empty', '这个场景没有终止条件'))
+    block.append(el('p', 'RoboSim-internals-empty', '这个场景没有终止条件'))
     return block
   }
   const grid = table(['条件', '此刻'], read().length, 2)
@@ -411,7 +411,7 @@ function armSection(
   updates: Update[],
 ): HTMLElement {
   const readCommand = () => readCommands().find((command) => command.id === readGripper())
-  const section = el('details', 'robooh-internals-section')
+  const section = el('details', 'RoboSim-internals-section')
   section.open = true
   const title = el('summary', '', '机械臂')
   section.append(title)
@@ -419,15 +419,15 @@ function armSection(
     title.textContent = `机械臂「${readName()}」：指令 → 逆运动学 → 关节`
   })
 
-  const where = el('p', 'robooh-internals-fact')
-  const direction = el('p', 'robooh-internals-fact')
-  const grip = el('p', 'robooh-internals-fact')
-  const short = el('p', 'robooh-internals-short')
+  const where = el('p', 'RoboSim-internals-fact')
+  const direction = el('p', 'RoboSim-internals-fact')
+  const grip = el('p', 'RoboSim-internals-fact')
+  const short = el('p', 'RoboSim-internals-short')
   updates.push(() => {
     const arm = read()
     if (!arm) return
     where.replaceChildren(
-      el('span', 'robooh-internals-label', '捏合点'),
+      el('span', 'RoboSim-internals-label', '捏合点'),
       document.createTextNode(
         `目标 ${place(arm.goal.point)} · 实际 ${place(arm.pose.point)} · 相差 ${millimetres(arm.error.point)}`,
       ),
@@ -435,7 +435,7 @@ function armSection(
     const asked = tilt(arm.goal.axis)
     const real = tilt(arm.pose.axis)
     direction.replaceChildren(
-      el('span', 'robooh-internals-label', '工具'),
+      el('span', 'RoboSim-internals-label', '工具'),
       document.createTextNode(
         `俯仰：指令 ${number(arm.command[3])}° · 实际 ${real.toFixed(1)}°（目标 ${asked.toFixed(1)}°）· 方向相差 ${degrees(arm.error.axis)}`,
       ),
@@ -443,7 +443,7 @@ function armSection(
     const held = arm.held ? `捏着 ${arm.held}` : '空着'
     const ordered = readCommand()
     grip.replaceChildren(
-      el('span', 'robooh-internals-label', '夹爪'),
+      el('span', 'RoboSim-internals-label', '夹爪'),
       document.createTextNode(
         `指令 ${number(ordered?.value)} · 实际开度 ${Math.max(0, arm.opening).toFixed(2)}（0 合上，1 全开）· ${held}`,
       ),
@@ -451,12 +451,12 @@ function armSection(
     const reached = arm.error.point <= 0.01 && arm.error.axis <= 0.1
     short.hidden = reached
   })
-  const asked = el('p', 'robooh-internals-fact')
+  const asked = el('p', 'RoboSim-internals-fact')
   updates.push(() => {
     const arm = read()
     if (!arm) return
     asked.replaceChildren(
-      el('span', 'robooh-internals-label', '指令'),
+      el('span', 'RoboSim-internals-label', '指令'),
       document.createTextNode(
         `x ${number(arm.command[0])} · y ${number(arm.command[1])} · z ${number(arm.command[2])} 米（相对底座）· 俯仰 ${number(arm.command[3])}°`,
       ),
@@ -464,7 +464,7 @@ function armSection(
   })
   short.append(
     document.createTextNode('手没有到达目标。它停在能到的地方；差多少见上两行，顶着限位的关节在下面标出。'),
-    el('span', 'robooh-internals-note', '这个臂竖直的工具只在贴近桌面时做得到，越靠近底座越要竖直。'),
+    el('span', 'RoboSim-internals-note', '这个臂竖直的工具只在贴近桌面时做得到，越靠近底座越要竖直。'),
   )
   section.append(where, direction, asked, grip, short, jointsTable(read, updates))
   return section
@@ -472,14 +472,14 @@ function armSection(
 
 function jointsTable(read: () => ArmSnapshot | undefined, updates: Update[]): HTMLElement {
   const first = read()
-  const block = el('div', 'robooh-internals-block')
-  block.append(el('p', 'robooh-internals-label', '关节：逆运动学解出的目标，和伺服实际到达的位置'))
+  const block = el('div', 'RoboSim-internals-block')
+  block.append(el('p', 'RoboSim-internals-label', '关节：逆运动学解出的目标，和伺服实际到达的位置'))
   const grid = table(['关节', '目标', '实际', '在行程里的位置（弧度）'], first?.joints.length ?? 0, 4)
   const bars = (first?.joints ?? []).map((_, k) => bar(first?.low[k] ?? 0, first?.high[k] ?? 0))
   ;(first?.joints ?? []).forEach((_, k) =>
     grid.cells[k]?.[3]?.append(
       bars[k] ?? el('span'),
-      el('span', 'robooh-internals-bar-limits', `${limit(first?.low[k])} … ${limit(first?.high[k])}`),
+      el('span', 'RoboSim-internals-bar-limits', `${limit(first?.low[k])} … ${limit(first?.high[k])}`),
     ),
   )
   updates.push(() => {
@@ -490,22 +490,22 @@ function jointsTable(read: () => ArmSnapshot | undefined, updates: Update[]): HT
       const high = arm.high[k] ?? 0
       const actual = arm.actual[k] ?? 0
       grid.cells[k]?.[0]?.replaceChildren(el('span', '', joint))
-      grid.cells[k]?.[1]?.replaceChildren(el('span', 'robooh-internals-num', number(arm.target[k])))
-      grid.cells[k]?.[2]?.replaceChildren(el('span', 'robooh-internals-num', number(actual)))
+      grid.cells[k]?.[1]?.replaceChildren(el('span', 'RoboSim-internals-num', number(arm.target[k])))
+      grid.cells[k]?.[2]?.replaceChildren(el('span', 'RoboSim-internals-num', number(actual)))
       bars[k]?.set(actual)
       // Within a degree of either end, the joint is as far as it goes.
       grid.cells[k]?.[0]?.classList.toggle('is-limit', actual <= low + 0.0175 || actual >= high - 0.0175)
     })
   })
-  block.append(grid.root, el('p', 'robooh-internals-note', '标红的关节已经到了限位。角度的单位是弧度。'))
+  block.append(grid.root, el('p', 'RoboSim-internals-note', '标红的关节已经到了限位。角度的单位是弧度。'))
   return block
 }
 
 function filesSection(files: () => Promise<SceneFile[]>): HTMLElement {
-  const section = el('details', 'robooh-internals-section')
+  const section = el('details', 'RoboSim-internals-section')
   section.append(el('summary', '', '场景文件：它运行的模型，和它由以生成的定义'))
   const holder = el('div')
-  holder.append(el('p', 'robooh-internals-empty', '展开后读取…'))
+  holder.append(el('p', 'RoboSim-internals-empty', '展开后读取…'))
   section.append(holder)
   section.addEventListener('toggle', () => {
     if (!section.open || holder.childElementCount > 1) return
@@ -513,30 +513,30 @@ function filesSection(files: () => Promise<SceneFile[]>): HTMLElement {
     files()
       .then((list) => {
         holder.replaceChildren()
-        if (list.length === 0) holder.append(el('p', 'robooh-internals-empty', '读不到场景文件'))
+        if (list.length === 0) holder.append(el('p', 'RoboSim-internals-empty', '读不到场景文件'))
         for (const file of list) holder.append(fileDetails(file))
       })
       .catch((error: unknown) => {
-        holder.replaceChildren(el('p', 'robooh-internals-empty is-failed', `读取失败：${String(error)}`))
+        holder.replaceChildren(el('p', 'RoboSim-internals-empty is-failed', `读取失败：${String(error)}`))
       })
   })
   return section
 }
 
 function fileDetails(file: SceneFile): HTMLElement {
-  const details = el('details', 'robooh-internals-file')
+  const details = el('details', 'RoboSim-internals-file')
   details.append(el('summary', '', file.name), code(file.text.split('\n')))
   return details
 }
 
 function codeSection(): HTMLElement {
-  const section = el('details', 'robooh-internals-section')
+  const section = el('details', 'RoboSim-internals-section')
   section.append(el('summary', '', '正在运行的代码：就是这个仓库里的源文件'))
   section.append(
-    el('p', 'robooh-internals-note', '按原样读入，没有另抄一份。文件在 web/src/sim-host/ 下，带行号。'),
+    el('p', 'RoboSim-internals-note', '按原样读入，没有另抄一份。文件在 web/src/sim-host/ 下，带行号。'),
   )
   for (const source of SOURCES) {
-    const details = el('details', 'robooh-internals-file')
+    const details = el('details', 'RoboSim-internals-file')
     details.append(
       el('summary', '', `${source.file}　${source.what}`),
       code(source.text.replace(/\n$/, '').split('\n')),
@@ -556,7 +556,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?
 }
 
 function factList(facts: [string, string][]): HTMLElement {
-  const list = el('dl', 'robooh-internals-facts')
+  const list = el('dl', 'RoboSim-internals-facts')
   for (const [term, detail] of facts) list.append(el('dt', '', term), el('dd', '', detail))
   return list
 }
@@ -568,7 +568,7 @@ interface Grid {
 
 /** An empty table with a head row and so many rows of so many cells. */
 function table(head: string[], rows: number, columns: number): Grid {
-  const root = el('table', 'robooh-internals-table')
+  const root = el('table', 'RoboSim-internals-table')
   const headRow = el('tr')
   for (const title of head) {
     const th = el('th', '', title)
@@ -597,7 +597,7 @@ interface Mark extends HTMLElement {
 }
 
 function bar(low: number, high: number): Mark {
-  const track = el('span', 'robooh-internals-bar') as Mark
+  const track = el('span', 'RoboSim-internals-bar') as Mark
   const mark = el('i')
   track.append(mark)
   track.set = (value: number) => {
@@ -632,7 +632,7 @@ const tilt = (axis: readonly number[]): number => (Math.asin(Math.min(1, Math.ma
 /** Lines with their numbers, as one block of text. */
 function code(lines: string[]): HTMLElement {
   const width = String(lines.length).length
-  const pre = el('pre', 'robooh-internals-code')
+  const pre = el('pre', 'RoboSim-internals-code')
   pre.textContent = lines.map((line, k) => `${String(k + 1).padStart(width)}  ${line}`).join('\n')
   return pre
 }

@@ -59,7 +59,7 @@ from pydantic import BaseModel, Field
 from ..process import run_capture
 from ..store import atomic_write_text
 from .builder import MJSWAN_VERSION, hold_document, read_manifest
-from .models import PolicyMeta, RoboohBuild, SceneMeta
+from .models import PolicyMeta, RoboSimBuild, SceneMeta
 
 #: One build traces each term once; the robot's meshes are what take the time (22 MB of them
 #: took 3 s), and the first run in an environment also compiles a few kernels.
@@ -85,9 +85,9 @@ SPEC_NAME = "task_build.json"
 
 #: What the script says on its own account, one JSON object to a line: that it finished, what
 #: it could not do, and what the Builder warned while building.
-OK_MARK = "ROBOOH_BUILD_OK "
-FAILED_MARK = "ROBOOH_BUILD_FAILED "
-WARNING_MARK = "ROBOOH_BUILD_WARNING "
+OK_MARK = "RoboSim_BUILD_OK "
+FAILED_MARK = "RoboSim_BUILD_FAILED "
+WARNING_MARK = "RoboSim_BUILD_WARNING "
 MARKS = (OK_MARK, FAILED_MARK, WARNING_MARK)
 
 #: The line of the script past which the task's environment is needed. Everything above it is
@@ -118,7 +118,7 @@ def say(mark, **what):
 
 
 def fail(reason):
-    say("ROBOOH_BUILD_FAILED ", reason=reason)
+    say("RoboSim_BUILD_FAILED ", reason=reason)
     raise SystemExit(1)
 
 
@@ -330,7 +330,7 @@ for warning in caught:
         continue
     if any(part in ("torch", "onnx", "onnxscript") for part in origin.parts):
         continue
-    say("ROBOOH_BUILD_WARNING ", text=str(warning.message), where=f"{origin.name}:{warning.lineno}")
+    say("RoboSim_BUILD_WARNING ", text=str(warning.message), where=f"{origin.name}:{warning.lineno}")
 
 manifest = Path(spec["output"]) / "manifest.json"
 if not manifest.is_file():
@@ -359,7 +359,7 @@ if loose:
         + "；".join(loose)
     )
 say(
-    "ROBOOH_BUILD_OK ",
+    "RoboSim_BUILD_OK ",
     task=spec["task"],
     policy=bool(spec["policy"]),
     episode_length_s=env_cfg.episode_length_s,
@@ -382,7 +382,7 @@ class TaskBuild:
     repo: Path | None = None
     #: An exported policy to attach. None gives the scene alone, with nothing driving it.
     policy: Path | None = None
-    project: str = "RoboOH-Lab"
+    project: str = "RoboSim"
     base_path: str = "/"
 
     def spec(self, *, output: Path, overlay: Path | None) -> dict[str, Any]:
@@ -418,7 +418,7 @@ class TaskImport(BaseModel):
     policy_summary: str = ""
     #: Kept beside the policy's provenance: the run, the step, what trained it.
     policy_source: dict[str, Any] = Field(default_factory=dict)
-    project: str = "RoboOH-Lab"
+    project: str = "RoboSim"
     #: The interpreter of the environment the task lives in. Only a bundle someone else built
     #: may leave it out.
     python: str | None = Field(default=None, min_length=1)
@@ -681,8 +681,8 @@ def bundle_metadata(
     request: TaskImport,
     notes: Sequence[str] = (),
     reported: Mapping[str, Any] | None = None,
-) -> RoboohBuild:
-    """`robooh.json` for a bundle the Builder wrote, from `request` and the document. `notes`
+) -> RoboSimBuild:
+    """`RoboSim.json` for a bundle the Builder wrote, from `request` and the document. `notes`
     are what the Builder and the task said while building and `reported` what the build said
     of itself at the end; both are kept with the bundle for the page."""
     now = datetime.now(UTC).isoformat(timespec="seconds")
@@ -728,7 +728,7 @@ def bundle_metadata(
         for policy in scenes[-1].policies:
             policy.source = {**source, **request.policy_source}
             policy.summary = request.policy_summary
-    return RoboohBuild(
+    return RoboSimBuild(
         id=request.build_id,
         name=request.name,
         kind="mjswan",

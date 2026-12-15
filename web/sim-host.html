@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>RoboOH-Lab 仿真视口</title>
+    <title>RoboSim 仿真视口</title>
     <style>
       /* The viewport is the one dark surface in an otherwise light app: it is where the eye
          should go. The engine fills #viewport with its own canvas. */
@@ -24,7 +24,7 @@
         height: 100%;
         outline: none;
       }
-      .robooh-sim-status {
+      .RoboSim-sim-status {
         position: absolute;
         left: 50%;
         top: 50%;
@@ -38,13 +38,13 @@
         font: 14px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
         text-align: center;
       }
-      .robooh-sim-status.is-failed {
+      .RoboSim-sim-status.is-failed {
         border-color: rgba(220, 38, 38, 0.6);
       }
-      .robooh-sim-status.is-failed .robooh-sim-status-text::before {
+      .RoboSim-sim-status.is-failed .RoboSim-sim-status-text::before {
         content: "⚠ ";
       }
-      .robooh-sim-retry {
+      .RoboSim-sim-retry {
         margin-left: 12px;
         padding: 4px 14px;
         border: 1px solid rgba(255, 255, 255, 0.3);
@@ -54,14 +54,14 @@
         font: inherit;
         cursor: pointer;
       }
-      .robooh-sim-retry:focus-visible {
+      .RoboSim-sim-retry:focus-visible {
         outline: 2px solid #7ea2ff;
         outline-offset: 2px;
       }
 
       /* "看内部": a drawer over the right of the viewport, dark like it, since it is part of it.
          Numbers are set in a monospace face and tabular, so that they change in place. */
-      .robooh-internals-toggle {
+      .RoboSim-internals-toggle {
         position: absolute;
         left: 12px;
         top: 12px;
@@ -73,16 +73,16 @@
         font: 13px/1.2 system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
         cursor: pointer;
       }
-      .robooh-internals-toggle:hover,
-      .robooh-internals-toggle.is-open {
+      .RoboSim-internals-toggle:hover,
+      .RoboSim-internals-toggle.is-open {
         border-color: #7ea2ff;
       }
-      .robooh-internals-toggle:focus-visible,
-      .robooh-internals-close:focus-visible {
+      .RoboSim-internals-toggle:focus-visible,
+      .RoboSim-internals-close:focus-visible {
         outline: 2px solid #7ea2ff;
         outline-offset: 2px;
       }
-      .robooh-internals {
+      .RoboSim-internals {
         position: absolute;
         top: 0;
         right: 0;
@@ -95,23 +95,23 @@
         color: #e6e9ef;
         font: 13px/1.55 system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
       }
-      .robooh-internals[hidden] {
+      .RoboSim-internals[hidden] {
         display: none;
       }
-      .robooh-internals-head {
+      .RoboSim-internals-head {
         position: relative;
         padding: 14px 18px 12px;
         border-bottom: 1px solid rgba(255, 255, 255, 0.1);
       }
-      .robooh-internals-head strong {
+      .RoboSim-internals-head strong {
         font-size: 15px;
       }
-      .robooh-internals-lead {
+      .RoboSim-internals-lead {
         margin: 4px 72px 0 0;
         color: #a7b0bf;
         font-size: 12.5px;
       }
-      .robooh-internals-close {
+      .RoboSim-internals-close {
         position: absolute;
         right: 14px;
         top: 13px;
@@ -123,124 +123,124 @@
         font: inherit;
         cursor: pointer;
       }
-      .robooh-internals-body {
+      .RoboSim-internals-body {
         flex: 1;
         min-height: 0;
         padding: 4px 0 28px;
         overflow-x: hidden;
         overflow-y: auto;
       }
-      .robooh-internals-section {
+      .RoboSim-internals-section {
         padding: 10px 18px 12px;
         border-bottom: 1px solid rgba(255, 255, 255, 0.1);
       }
-      .robooh-internals-section > summary {
+      .RoboSim-internals-section > summary {
         font-weight: 600;
         font-size: 13.5px;
         cursor: pointer;
       }
-      .robooh-internals-strip {
+      .RoboSim-internals-strip {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
         align-items: center;
         margin: 10px 0 6px;
       }
-      .robooh-internals-strip i {
+      .RoboSim-internals-strip i {
         color: #7a8494;
         font-style: normal;
       }
-      .robooh-internals-node {
+      .RoboSim-internals-node {
         padding: 3px 10px;
         border: 1px solid rgba(255, 255, 255, 0.2);
         border-radius: 6px;
         font-size: 12px;
         white-space: nowrap;
       }
-      .robooh-internals-node.is-on {
+      .RoboSim-internals-node.is-on {
         border-color: #f59e0b;
         color: #fcd34d;
       }
-      .robooh-internals-status {
+      .RoboSim-internals-status {
         margin: 4px 0 0;
         color: #a7b0bf;
         font-variant-numeric: tabular-nums;
       }
-      .robooh-internals-status.is-paused {
+      .RoboSim-internals-status.is-paused {
         color: #fcd34d;
       }
-      .robooh-internals-block {
+      .RoboSim-internals-block {
         margin-top: 12px;
       }
-      .robooh-internals-label {
+      .RoboSim-internals-label {
         margin: 0 0 4px;
         color: #a7b0bf;
         font-size: 12px;
       }
-      .robooh-internals-fact {
+      .RoboSim-internals-fact {
         margin: 2px 0;
         font-variant-numeric: tabular-nums;
       }
-      .robooh-internals-fact > .robooh-internals-label {
+      .RoboSim-internals-fact > .RoboSim-internals-label {
         display: inline-block;
         min-width: 3.5em;
         margin: 0;
       }
-      .robooh-internals-short {
+      .RoboSim-internals-short {
         margin: 8px 0;
         padding: 8px 10px;
         border-left: 3px solid #f59e0b;
         border-radius: 4px;
         background: rgba(245, 158, 11, 0.08);
       }
-      .robooh-internals-short[hidden] {
+      .RoboSim-internals-short[hidden] {
         display: none;
       }
-      .robooh-internals-note {
+      .RoboSim-internals-note {
         display: block;
         margin-top: 4px;
         color: #a7b0bf;
         font-size: 12px;
       }
-      .robooh-internals-empty {
+      .RoboSim-internals-empty {
         margin: 6px 0 0;
         color: #a7b0bf;
       }
-      .robooh-internals-empty.is-failed {
+      .RoboSim-internals-empty.is-failed {
         color: #fca5a5;
       }
-      .robooh-internals-table {
+      .RoboSim-internals-table {
         width: 100%;
         border-collapse: collapse;
         font-size: 12.5px;
       }
-      .robooh-internals-table th {
+      .RoboSim-internals-table th {
         padding: 2px 10px 2px 0;
         color: #a7b0bf;
         font-size: 12px;
         font-weight: 500;
         text-align: left;
       }
-      .robooh-internals-table td {
+      .RoboSim-internals-table td {
         padding: 1px 10px 1px 0;
         font-variant-numeric: tabular-nums;
         vertical-align: middle;
         white-space: nowrap;
       }
-      .robooh-internals-num,
-      .robooh-internals-bar-limits {
+      .RoboSim-internals-num,
+      .RoboSim-internals-bar-limits {
         color: #a7b0bf;
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 11.5px;
       }
-      .robooh-internals .is-on {
+      .RoboSim-internals .is-on {
         color: #6ee7b7;
       }
-      .robooh-internals .is-limit {
+      .RoboSim-internals .is-limit {
         color: #fca5a5;
         font-weight: 600;
       }
-      .robooh-internals-bar {
+      .RoboSim-internals-bar {
         position: relative;
         display: inline-block;
         width: 64px;
@@ -250,7 +250,7 @@
         background: rgba(255, 255, 255, 0.14);
         vertical-align: middle;
       }
-      .robooh-internals-bar i {
+      .RoboSim-internals-bar i {
         position: absolute;
         top: -3px;
         width: 3px;
@@ -259,31 +259,31 @@
         border-radius: 2px;
         background: #7ea2ff;
       }
-      .robooh-internals-facts {
+      .RoboSim-internals-facts {
         display: grid;
         grid-template-columns: max-content 1fr;
         gap: 2px 12px;
         margin: 10px 0 0;
       }
-      .robooh-internals-facts dt {
+      .RoboSim-internals-facts dt {
         color: #a7b0bf;
       }
-      .robooh-internals-facts dd {
+      .RoboSim-internals-facts dd {
         margin: 0;
       }
-      .robooh-internals-list {
+      .RoboSim-internals-list {
         margin: 4px 0 0;
         padding-left: 18px;
         color: #d3d9e3;
       }
-      .robooh-internals-file {
+      .RoboSim-internals-file {
         margin: 6px 0;
       }
-      .robooh-internals-file > summary {
+      .RoboSim-internals-file > summary {
         color: #c9d1de;
         cursor: pointer;
       }
-      .robooh-internals-code {
+      .RoboSim-internals-code {
         max-height: 420px;
         margin: 6px 0 0;
         padding: 8px 10px;

@@ -12,7 +12,7 @@ from ..settings import Settings
 from ..store import atomic_write_text, read_json
 from . import builtin
 from .builder import document_summary, read_manifest, write_manifest_bundle, zip_files
-from .models import RoboohBuild, SceneMeta
+from .models import RoboSimBuild, SceneMeta
 from .task_build import (
     BUILD_ENV,
     BUILD_TIMEOUT_S,
@@ -40,7 +40,7 @@ class SimService:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.builds_dir = settings.data_dir / "sim" / "builds"
-        self._cache: dict[str, RoboohBuild] | None = None
+        self._cache: dict[str, RoboSimBuild] | None = None
 
     # -- built-ins -------------------------------------------------------------------------------
     def ensure_builtins(self) -> list[str]:
@@ -54,7 +54,7 @@ class SimService:
         for bundle in builtin.builtins():
             build, document = bundle.build, bundle.document
             target = self.builds_dir / build.id
-            existing = read_json(target / "robooh.json") or {}
+            existing = read_json(target / "RoboSim.json") or {}
             complete = all(
                 (target / project["id"] / scene["id"] / name).is_file()
                 for project in document["projects"]
@@ -67,7 +67,7 @@ class SimService:
             shutil.rmtree(staging, ignore_errors=True)
             write_manifest_bundle(
                 staging,
-                robooh=build,
+                robosim=build,
                 document=document,
                 mjz=zip_files(bundle.mjz, first="scene.xml"),
                 policies=bundle.policies,
@@ -82,13 +82,13 @@ class SimService:
     def refresh(self) -> None:
         self._cache = None
 
-    def list_builds(self) -> list[RoboohBuild]:
+    def list_builds(self) -> list[RoboSimBuild]:
         if self._cache is None:
-            builds: dict[str, RoboohBuild] = {}
+            builds: dict[str, RoboSimBuild] = {}
             if self.builds_dir.is_dir():
-                for path in sorted(self.builds_dir.glob("*/robooh.json")):
+                for path in sorted(self.builds_dir.glob("*/RoboSim.json")):
                     try:
-                        build = RoboohBuild.model_validate(read_json(path))
+                        build = RoboSimBuild.model_validate(read_json(path))
                     except Exception:
                         continue
                     builds[build.id] = build
@@ -96,7 +96,7 @@ class SimService:
         # Built-ins first, then everything else by name.
         return sorted(self._cache.values(), key=lambda b: (b.kind != "builtin", b.name))
 
-    def get(self, build_id: str) -> RoboohBuild:
+    def get(self, build_id: str) -> RoboSimBuild:
         if not BUILD_ID.match(build_id):
             raise SimError("invalid_build_id", "非法的场景包 ID", 404)
         for build in self.list_builds():
@@ -114,7 +114,7 @@ class SimService:
         return self.settings.data_dir / "toolchains" / "mjswan-py"
 
     # -- built from a task -----------------------------------------------------------------------
-    async def import_task(self, request: TaskImport) -> RoboohBuild:
+    async def import_task(self, request: TaskImport) -> RoboSimBuild:
         """Build a bundle from an RL task with mjswan's Builder (see task_build.py), replacing
         whatever build carries that id.
 
@@ -155,7 +155,7 @@ class SimService:
                 500,
             )
         build = bundle_metadata(document, request, warnings_of(result), reported_of(result))
-        atomic_write_text(staging / "robooh.json", build.model_dump_json(indent=2))
+        atomic_write_text(staging / "RoboSim.json", build.model_dump_json(indent=2))
         shutil.rmtree(target, ignore_errors=True)
         staging.replace(target)
         self.refresh()

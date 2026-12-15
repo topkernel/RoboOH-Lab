@@ -1,5 +1,5 @@
-<mujoco model="robooh_cartpole">
-  <!-- RoboOH-Lab built-in starter scene (MIT): a cart on a short track with a pole hinged on top.
+<mujoco model="RoboSim_cartpole">
+  <!-- RoboSim built-in starter scene (MIT): a cart on a short track with a pole hinged on top.
        Joint order everywhere is [slider, hinge]; qpos = [cart position, pole angle], angle 0 = upright.
        Actuators are plain motors so the policy's action term supplies the torque itself. -->
   <compiler angle="radian"/>

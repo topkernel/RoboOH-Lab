@@ -1,8 +1,8 @@
-<mujoco model="robooh_so101">
-  <!-- RoboOH-Lab's lightweight SO-ARM101 (SO-101), drawn with primitives instead of meshes.
+<mujoco model="RoboSim_so101">
+  <!-- RoboSim's lightweight SO-ARM101 (SO-101), drawn with primitives instead of meshes.
        Kinematics, inertials, joint ranges and actuator gains are those of the open model
        TheRobotStudio/SO-ARM100 (Apache-2.0), Simulation/SO101/so101_new_calib.xml; only the
-       visual geometry is RoboOH-Lab's own, so this file carries no mesh assets. The primitives
+       visual geometry is RoboSim's own, so this file carries no mesh assets. The primitives
        never collide: a grasp is a weld constraint the Sim Host toggles, not finger friction. -->
   <compiler angle="radian" autolimits="true"/>
 

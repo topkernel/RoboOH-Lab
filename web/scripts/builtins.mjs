@@ -41,14 +41,14 @@ if (run.status !== 0) {
 const builds = run.stdout.trim().split('\n').at(-1)
 rmSync(target, { recursive: true, force: true })
 // Only whole bundles: beside them the registry keeps the script of a build in progress (`*.build`).
-const complete = readdirSync(builds).filter((name) => existsSync(join(builds, name, 'robooh.json')))
+const complete = readdirSync(builds).filter((name) => existsSync(join(builds, name, 'RoboSim.json')))
 for (const name of complete) {
   cpSync(join(builds, name), join(target, name), { recursive: true })
 }
 // One small index, so that the bench page can list the scenes with no backend behind it.
 // The introduction's scene comes first; the rest follow by name.
 const listed = complete
-  .map((id) => ({ id, scene: JSON.parse(readFileSync(join(target, id, 'robooh.json'), 'utf8')).scenes[0] }))
+  .map((id) => ({ id, scene: JSON.parse(readFileSync(join(target, id, 'RoboSim.json'), 'utf8')).scenes[0] }))
   .sort(
     (a, b) =>
       Number(b.scene.category === '入门') - Number(a.scene.category === '入门') || a.id.localeCompare(b.id),

@@ -112,7 +112,7 @@ function flatten(nodes: TreeNode[], depth: number, open: Set<string>, current: s
   }
 }
 
-const OPEN_KEY = 'robooh.lab.tree'
+const OPEN_KEY = 'robosim.lab.tree'
 
 /** The branches left as they were last time, if they were; null the first time. */
 function readOpen(): string[] | null {

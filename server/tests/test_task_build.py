@@ -48,7 +48,7 @@ from task_build_stand_in import MDP as TRIPOD_MDP
 
 TRIPOD_ENTRY = {
     "scene_id": "jumper_tripod",
-    "project_id": "RoboOH-Lab",
+    "project_id": "RoboSim",
     "name": "jumper.tripod",
     "control_dt": 0.02,
     "policies": [{"id": "trained", "name": "trained", "default": True, "mdp": "trained"}],
@@ -116,7 +116,7 @@ def test_the_script_is_written_where_it_runs_and_takes_the_spec_path(tmp_path: P
 
 
 def test_a_finished_bundle_has_no_viewer_and_holds_its_episode(tmp_path: Path) -> None:
-    write_bundle(tmp_path, "jumper.tripod", "RoboOH-Lab", policy=True)
+    write_bundle(tmp_path, "jumper.tripod", "RoboSim", policy=True)
     (tmp_path / "LICENSE").write_text("Apache-2.0")
     document = finish_bundle(tmp_path)
     assert not (tmp_path / "assets").exists() and not (tmp_path / "index.html").exists()
@@ -208,7 +208,7 @@ def test_scene_metadata_takes_ids_and_policies_from_the_build() -> None:
         terminations={"fell_over": "摔倒"},
     )
     meta = scene_metadata(TRIPOD_ENTRY, [TRIPOD_MDP], template, {"kind": "task"})
-    assert (meta.id, meta.project_id, meta.name) == ("jumper_tripod", "RoboOH-Lab", "跳跳 · 三足步态")
+    assert (meta.id, meta.project_id, meta.name) == ("jumper_tripod", "RoboSim", "跳跳 · 三足步态")
     assert meta.control_hz == 50 and meta.default_policy == "trained" and meta.evaluable
     assert [p.name for p in meta.policies] == ["trained"]
     assert meta.policies[0].contract["obs_dim"] == 411
@@ -447,9 +447,9 @@ async def test_a_task_becomes_a_bundle_the_registry_lists(
     assert build.id == "showcase_jumper_tripod" and build.kind == "mjswan"
     assert sim.get("showcase_jumper_tripod") == build
     bundle = sim.build_dir("showcase_jumper_tripod")
-    assert (bundle / "robooh-lab" / "jumper_tripod" / "policy" / "trained.onnx").read_bytes() == b"onnx"
+    assert (bundle / "robosim" / "jumper_tripod" / "policy" / "trained.onnx").read_bytes() == b"onnx"
     assert not (bundle / "assets").exists()
-    saved = json.loads((bundle / "robooh.json").read_text(encoding="utf-8"))
+    saved = json.loads((bundle / "RoboSim.json").read_text(encoding="utf-8"))
     scene = saved["scenes"][0]
     # A bundle of one scene carries the bundle's name.
     assert (scene["id"], scene["name"], scene["control_hz"]) == ("jumper_tripod", "跳跳 · 三足步态", 50.0)
@@ -632,7 +632,7 @@ async def test_the_replay_job_builds_the_checkpoint_in_its_task(
         "notes": [f"{where}: {text}" for where, text in WARNINGS[:1] + WARNINGS[2:3]],
     }
     sim: SimService = executor.sim
-    saved = json.loads((sim.build_dir("build_1") / "robooh.json").read_text(encoding="utf-8"))
+    saved = json.loads((sim.build_dir("build_1") / "RoboSim.json").read_text(encoding="utf-8"))
     assert saved["name"] == "回放 · 强化学习 · jumper.tripod · 迭代 150"
     scene = saved["scenes"][0]
     assert scene["category"] == "RL 运控" and scene["robot"] == JUMPER["name"]
@@ -678,19 +678,21 @@ async def test_the_replay_job_refuses_what_it_cannot_build(tmp_path: Path) -> No
 def test_the_builds_own_lines_report_what_it_did(tmp_path: Path) -> None:
     executor = make_executor(tmp_path)
     state = executor.create_state({})
-    line = 'ROBOOH_BUILD_OK {"task": "jumper.tripod", "policy": true}'
+    line = 'RoboSim_BUILD_OK {"task": "jumper.tripod", "policy": true}'
     assert list(executor.parse_line(state, "stdout", line)) == [
         {"type": "status", "data": {"detail": "build_ok", "task": "jumper.tripod", "policy": True}}
     ]
     assert state["reported"] == {"task": "jumper.tripod", "policy": True}
     # A mark whose words cannot be read still says what the mark itself says.
-    assert list(executor.parse_line(state, "stdout", "ROBOOH_BUILD_OK garbage")) == [
+    assert list(executor.parse_line(state, "stdout", "RoboSim_BUILD_OK garbage")) == [
         {"type": "status", "data": {"detail": "build_ok"}}
     ]
     # What the Builder warned is said every time and kept once for the bundle.
     first = json.dumps({"text": "Attach conflict.", "where": "mjz.py:882"})
     again = json.dumps({"text": "Attach conflict.", "where": "sim.py:252"})
-    warned = [executor.parse_line(state, "stdout", f"ROBOOH_BUILD_WARNING {said}") for said in (first, again)]
+    warned = [
+        executor.parse_line(state, "stdout", f"RoboSim_BUILD_WARNING {said}") for said in (first, again)
+    ]
     assert [event["type"] for event in warned[0]] == ["warning"] and warned[0][0]["data"]["reason"] == (
         "mjz.py:882: Attach conflict."
     )
@@ -698,7 +700,7 @@ def test_the_builds_own_lines_report_what_it_did(tmp_path: Path) -> None:
     assert state["notes"] == ["mjz.py:882: Attach conflict."]
     # A build that stops on its own check says why.
     refused = json.dumps({"reason": "没有力矩规律"}, ensure_ascii=False)
-    assert list(executor.parse_line(state, "stderr", f"ROBOOH_BUILD_FAILED {refused}")) == [
+    assert list(executor.parse_line(state, "stderr", f"RoboSim_BUILD_FAILED {refused}")) == [
         {"type": "error", "data": {"detail": "build_failed", "line": "没有力矩规律"}}
     ]
     failed = list(executor.parse_line(None, "stderr", "Traceback (most recent call last):"))

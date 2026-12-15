@@ -1,4 +1,4 @@
-"""RoboOH-Lab local backend.
+"""RoboSim local backend.
 
 The backend is deliberately light on dependencies: it never imports torch, mujoco,
 lerobot or mjlab. Those toolchains are version-locked against each other (see

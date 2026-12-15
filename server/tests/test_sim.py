@@ -30,7 +30,7 @@ from RoboSim.sim.builder import (
     read_manifest,
     zip_mjz,
 )
-from RoboSim.sim.models import RoboohBuild, SceneMeta
+from RoboSim.sim.models import RoboSimBuild, SceneMeta
 from RoboSim.sim.onnx import decode_shape
 from RoboSim.sim.service import SimError
 
@@ -63,11 +63,11 @@ def test_builtins_are_written_once(tmp_path: Path) -> None:
     root = bundle(sim)
     expected = [
         "manifest.json",
-        "robooh.json",
-        "robooh/cartpole/scene.mjz",
-        "robooh/cartpole/policy/balance.onnx",
-        "robooh/cartpole/policy/manual.onnx",
-        "robooh/cartpole/policy/none.onnx",
+        "RoboSim.json",
+        "robosim/cartpole/scene.mjz",
+        "robosim/cartpole/policy/balance.onnx",
+        "robosim/cartpole/policy/manual.onnx",
+        "robosim/cartpole/policy/none.onnx",
     ]
     for name in expected:
         assert (root / name).is_file(), name
@@ -80,14 +80,14 @@ def test_builtins_are_written_once(tmp_path: Path) -> None:
 def test_a_new_spec_version_or_a_missing_file_rebuilds(tmp_path: Path, monkeypatch) -> None:
     sim = make_sim(tmp_path)
     sim.ensure_builtins()
-    none = bundle(sim) / "robooh/cartpole/policy/none.onnx"
+    none = bundle(sim) / "robosim/cartpole/policy/none.onnx"
     none.unlink()
     assert sim.ensure_builtins() == ["builtin_cartpole"]
     assert none.is_file()
 
     monkeypatch.setattr(builtin, "CARTPOLE_SPEC_VERSION", "99")
     assert sim.ensure_builtins() == ["builtin_cartpole"]
-    assert json.loads((bundle(sim) / "robooh.json").read_text(encoding="utf-8"))["spec_version"] == "99"
+    assert json.loads((bundle(sim) / "RoboSim.json").read_text(encoding="utf-8"))["spec_version"] == "99"
 
 
 def test_every_termination_holds_the_episode_on_its_last_frame(tmp_path: Path) -> None:
@@ -199,7 +199,7 @@ def test_registry_lists_builds_and_rejects_what_it_cannot_serve(tmp_path: Path) 
 def test_scenes_are_flattened_with_the_document_s_facts(tmp_path: Path) -> None:
     sim = make_sim(tmp_path)
     sim.ensure_builtins()
-    scene = sim.find_scene("builtin_cartpole:robooh:cartpole")
+    scene = sim.find_scene("builtin_cartpole:robosim:cartpole")
     assert scene["url"] == "/sim/builtin_cartpole/"
     assert scene["control_dt"] == 0.02 and scene["control_hz"] == 50
     assert scene["collectible"] and scene["evaluable"]
@@ -220,7 +220,7 @@ def test_scenes_are_flattened_with_the_document_s_facts(tmp_path: Path) -> None:
         "evaluable": 3,
     }
     with pytest.raises(SimError) as missing:
-        sim.find_scene("builtin_cartpole:robooh:elsewhere")
+        sim.find_scene("builtin_cartpole:robosim:elsewhere")
     assert missing.value.status_code == 404
 
 
@@ -258,16 +258,16 @@ def test_manifest_follows_the_mjswan_document_format(tmp_path: Path) -> None:
         assert set(mdp["terminations"]) == {"fallen"}
         # The terms the Sim Host must register by name for this scene to run at all.
         assert {mdp["terminations"]["fallen"]["name"], *(e["name"] for e in mdp["events"])} == {
-            "robooh_joint_limit",
-            "robooh_reset_joints",
+            "RoboSim_joint_limit",
+            "RoboSim_reset_joints",
         }
-        assert mdp["observations"]["actor"][0]["name"] == "robooh_joint_state"
+        assert mdp["observations"]["actor"][0]["name"] == "RoboSim_joint_state"
 
 
 def test_the_mjz_is_the_mjcf_tree_with_its_entry_first(tmp_path: Path) -> None:
     sim = make_sim(tmp_path)
     sim.ensure_builtins()
-    with zipfile.ZipFile(bundle(sim) / "robooh/cartpole/scene.mjz") as archive:
+    with zipfile.ZipFile(bundle(sim) / "robosim/cartpole/scene.mjz") as archive:
         assert archive.namelist() == ["scene.xml"]
         root = ElementTree.fromstring(archive.read("scene.xml"))
 
@@ -295,13 +295,13 @@ def test_zip_takes_what_mujoco_can_reference_and_nothing_else(tmp_path: Path) ->
 
 
 def test_a_bundle_without_our_metadata_still_lists_its_scenes(tmp_path: Path) -> None:
-    """One made by mjswan's own Builder has a manifest but no `robooh.json` scenes."""
+    """One made by mjswan's own Builder has a manifest but no `RoboSim.json` scenes."""
     sim = make_sim(tmp_path)
     sim.ensure_builtins()
     target = sim.builds_dir / "rl_run"
     target.mkdir()
-    (target / "robooh.json").write_text(
-        RoboohBuild(id="rl_run", name="回放", kind="mjswan", scenes=[]).model_dump_json(), encoding="utf-8"
+    (target / "RoboSim.json").write_text(
+        RoboSimBuild(id="rl_run", name="回放", kind="mjswan", scenes=[]).model_dump_json(), encoding="utf-8"
     )
     (target / "manifest.json").write_text(
         json.dumps(
@@ -338,7 +338,7 @@ def test_a_bundle_without_our_metadata_still_lists_its_scenes(tmp_path: Path) ->
     assert sim.summary()["total"] == 4
 
     # And it never parses as one of ours: a manifest that is not a document is ignored.
-    assert read_manifest(target / "robooh.json") is None
+    assert read_manifest(target / "RoboSim.json") is None
     assert document_summary({"projects": [{"id": "a", "scenes": [{"id": "b", "policies": []}]}]}) == [
         {
             "project_id": "a",
@@ -414,7 +414,7 @@ console.log(JSON.stringify({ out, asked: [...new Set(asked)].sort() }));
         assert entry["onnx"] > 0
     # Every path it asked for is one we wrote, under <project>/<scene>/.
     assert sorted(parsed["asked"]) == [
-        "robooh/cartpole/policy/balance.onnx",
-        "robooh/cartpole/policy/manual.onnx",
-        "robooh/cartpole/policy/none.onnx",
+        "robosim/cartpole/policy/balance.onnx",
+        "robosim/cartpole/policy/manual.onnx",
+        "robosim/cartpole/policy/none.onnx",
     ]

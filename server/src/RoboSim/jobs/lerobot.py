@@ -188,7 +188,7 @@ class LerobotTrainExecutor(Executor):
             "import json, sys\n"
             "from lerobot.datasets.lerobot_dataset import LeRobotDataset\n"
             "meta = LeRobotDataset(repo_id=sys.argv[1], root=sys.argv[2] or None).meta.info\n"
-            "print('ROBOOH_PROBE ' + json.dumps({'episodes': meta.total_episodes, 'fps': meta.fps}))\n"
+            "print('RoboSim_PROBE ' + json.dumps({'episodes': meta.total_episodes, 'fps': meta.fps}))\n"
         )
         env = await self.toolchain_env("lerobot", {"HF_HUB_OFFLINE": "0"})
         endpoint = self.settings.training.hf_endpoint
@@ -200,10 +200,10 @@ class LerobotTrainExecutor(Executor):
             env=env,
         )
         lines = reversed(result.stdout.splitlines())
-        marker = next((ln for ln in lines if ln.startswith("ROBOOH_PROBE")), None)
+        marker = next((ln for ln in lines if ln.startswith("RoboSim_PROBE")), None)
         return {
             "ok": marker is not None,
-            "detail": marker.removeprefix("ROBOOH_PROBE ")
+            "detail": marker.removeprefix("RoboSim_PROBE ")
             if marker
             else (result.stderr[-400:] or result.error),
         }

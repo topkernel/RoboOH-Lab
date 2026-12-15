@@ -1,7 +1,7 @@
 [project]
 name = "RoboSim"
 version = "0.1.0"
-description = "RoboOH-Lab: browser-first embodied-AI training visualization and simulation platform (local backend)"
+description = "RoboSim: browser-first embodied-AI training visualization and simulation platform (local backend)"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = [

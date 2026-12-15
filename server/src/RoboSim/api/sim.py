@@ -6,14 +6,14 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from ..sim.models import RoboohBuild
+from ..sim.models import RoboSimBuild
 from .deps import Lab, lab_of
 
 router = APIRouter()
 
 
 @router.get("/api/sim/builds")
-def builds(lab: Lab = Depends(lab_of)) -> dict[str, list[RoboohBuild]]:
+def builds(lab: Lab = Depends(lab_of)) -> dict[str, list[RoboSimBuild]]:
     return {"builds": lab.sim.list_builds()}
 
 

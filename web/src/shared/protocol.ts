@@ -18,7 +18,7 @@ export type SimFeature =
   | 'push' // the scene declares a one-shot disturbance
   | 'policy' // the scene has at least one controlling policy
   | 'policy_off' // a physics-only run is possible
-  | 'state' // joint-state telemetry (the RoboOH observation term is in the MDP)
+  | 'state' // joint-state telemetry (the RoboSim observation term is in the MDP)
   | 'episodes' // episode ends are reported (the MDP has terminations)
   | 'demo' // the scene declares a scripted demonstration
   | 'record' // episodes can be recorded (state + commands, optionally viewport images)
@@ -65,7 +65,7 @@ export interface LoadedInfo {
   reset_summary: string | null
 }
 
-/** One control step, as the RoboOH observation term saw it. */
+/** One control step, as the RoboSim observation term saw it. */
 export interface TapFrame {
   tick: number
   /** Simulation seconds since the episode began (MuJoCo resets its clock with the data). */
@@ -129,7 +129,7 @@ export interface EpisodeEnd extends EpisodeResult {
   policy_id: string | null
 }
 
-/** A recorded episode in RoboOH's raw layout (design §5.11): parallel arrays, one entry per frame. */
+/** A recorded episode in RoboSim's raw layout (design §5.11): parallel arrays, one entry per frame. */
 export interface RecordedEpisode {
   dataset_id: string
   episode_index: number

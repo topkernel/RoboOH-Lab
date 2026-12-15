@@ -169,7 +169,7 @@ class SimBuildConfig(BaseModel):
     #: Where the scene sits in the course and in the field, as a bundle's `classification`;
     #: None puts it under reinforcement learning and the task's robot.
     classification: dict[str, Any] | None = None
-    project_name: str = "RoboOH-Lab"
+    project_name: str = "RoboSim"
     #: The environment the build runs in: the one that knows the task. None is the one the
     #: checkpoint was trained in (mjrl-lab for the processor, mjlab for the GPU, mjswan otherwise).
     toolchain: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,31}$")

@@ -12,13 +12,13 @@ export class StatusOverlay {
 
   constructor(viewport: HTMLElement) {
     this.element = document.createElement('div')
-    this.element.className = 'robooh-sim-status'
+    this.element.className = 'RoboSim-sim-status'
     this.element.hidden = true
     this.text = document.createElement('span')
-    this.text.className = 'robooh-sim-status-text'
+    this.text.className = 'RoboSim-sim-status-text'
     this.retry = document.createElement('button')
     this.retry.type = 'button'
-    this.retry.className = 'robooh-sim-retry'
+    this.retry.className = 'RoboSim-sim-retry'
     this.retry.textContent = '重试'
     this.retry.hidden = true
     this.retry.addEventListener('click', () => this.onRetry?.())

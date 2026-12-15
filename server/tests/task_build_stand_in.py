@@ -201,14 +201,14 @@ def main() -> int:
         )
         return 1
     if os.environ.get("STAND_IN_REFUSE"):
-        print("ROBOOH_BUILD_FAILED " + json.dumps({"reason": REFUSAL}, ensure_ascii=False), flush=True)
+        print("RoboSim_BUILD_FAILED " + json.dumps({"reason": REFUSAL}, ensure_ascii=False), flush=True)
         return 1
     if os.environ.get("STAND_IN_WARN"):
         for where, text in WARNINGS:
-            print("ROBOOH_BUILD_WARNING " + json.dumps({"text": text, "where": where}), flush=True)
+            print("RoboSim_BUILD_WARNING " + json.dumps({"text": text, "where": where}), flush=True)
     write_bundle(output, spec["task"], spec["project"], bool(spec["policy"]))
     print(
-        "ROBOOH_BUILD_OK "
+        "RoboSim_BUILD_OK "
         + json.dumps({"task": spec["task"], "policy": bool(spec["policy"]), **REPORT}, ensure_ascii=False),
         flush=True,
     )

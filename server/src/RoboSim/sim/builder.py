@@ -3,7 +3,7 @@
 A bundle is a directory served under `/sim/<build_id>/`:
 
     manifest.json                    mjswan's document (what it loads and how)
-    robooh.json                      RoboOH-Lab's own scene metadata (see models.py)
+    RoboSim.json                      RoboSim's own scene metadata (see models.py)
     <project>/<scene>/scene.mjz      the MJCF tree as one ZIP
     <project>/<scene>/policy/*.onnx  the policies
 
@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from ..store import atomic_write_text
-from .models import RoboohBuild
+from .models import RoboSimBuild
 
 #: File types MuJoCo can reference from an MJCF; nothing else is worth shipping.
 MJCF_ASSET_SUFFIXES = frozenset({".xml", ".stl", ".obj", ".msh", ".png", ".jpg", ".skn", ".spz"})
@@ -65,7 +65,7 @@ def zip_files(files: dict[str, bytes], *, first: str) -> bytes:
 class Builtin:
     """A built-in scene bundle, generated rather than committed."""
 
-    build: RoboohBuild
+    build: RoboSimBuild
     document: dict[str, Any]
     policies: dict[str, bytes]
     #: The MJCF tree as {archive name: bytes}, its entry point named `scene.xml`.
@@ -85,7 +85,7 @@ class Builtin:
 def write_manifest_bundle(
     out_dir: Path,
     *,
-    robooh: RoboohBuild,
+    robosim: RoboSimBuild,
     document: dict[str, Any],
     mjz: bytes,
     policies: dict[str, bytes],
@@ -96,7 +96,7 @@ def write_manifest_bundle(
         for scene in project["scenes"]:
             hold_on_termination(scene)
     atomic_write_text(out_dir / "manifest.json", json.dumps(document, ensure_ascii=False, indent=1))
-    atomic_write_text(out_dir / "robooh.json", robooh.model_dump_json(indent=2))
+    atomic_write_text(out_dir / "RoboSim.json", robosim.model_dump_json(indent=2))
     for project in document["projects"]:
         for scene in project["scenes"]:
             scene_dir = out_dir / project["id"] / scene["id"]

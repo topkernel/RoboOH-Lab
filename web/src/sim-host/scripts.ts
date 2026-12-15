@@ -5,7 +5,7 @@
  * simulation to let pass before its next move. Each is the browser's second writing of what the
  * backend rehearses with real MuJoCo (`server/tests/test_arm_scenes.py`) — the same waypoints
  * and the same pauses, with the scene's own numbers — so that what is seen here is what was
- * checked there. A scene asks for one by name in its `robooh.json`: `"demo": {"script": "pick_cube"}`.
+ * checked there. A scene asks for one by name in its `RoboSim.json`: `"demo": {"script": "pick_cube"}`.
  */
 
 import type { Vec3 } from './spatial'

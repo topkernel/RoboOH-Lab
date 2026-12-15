@@ -351,7 +351,7 @@ def test_checkpoints_are_listed_and_a_replay_is_queued_or_refused(tmp_path: Path
             "task": None,
             "repo": None,
             "classification": {"lessons": [13]},
-            "project_name": "RoboOH-Lab",
+            "project_name": "RoboSim",
             "toolchain": None,
         }
 
@@ -395,7 +395,7 @@ def test_scene_bundles_are_listed_and_served_at_their_base_path(tmp_path: Path) 
         assert manifest.status_code == 200
         assert manifest.headers["content-type"].startswith("application/json")
         assert "scene.mjz" in manifest.text
-        assert client.get("/sim/builtin_cartpole/robooh.json").json()["id"] == "builtin_cartpole"
+        assert client.get("/sim/builtin_cartpole/RoboSim.json").json()["id"] == "builtin_cartpole"
         missing = client.get("/sim/nowhere/manifest.json")
         assert missing.status_code == 404 and missing.json()["error"] == "not_found"
         assert client.get("/api/sim/endpoints").json() == {"endpoints": []}

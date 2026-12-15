@@ -40,12 +40,12 @@ try:
     out["available"] = True
 except Exception as e:
     out["error"] = repr(e)
-print("ROBOOH_PROBE " + json.dumps(out))
+print("RoboSim_PROBE " + json.dumps(out))
 """
 
 _PEFT_PROBE = (
     "import importlib.util, json;"
-    "print('ROBOOH_PROBE ' + json.dumps({'peft': importlib.util.find_spec('peft') is not None}))"
+    "print('RoboSim_PROBE ' + json.dumps({'peft': importlib.util.find_spec('peft') is not None}))"
 )
 
 _MJLAB_PROBE = r"""
@@ -68,7 +68,7 @@ try:
     out["mujoco_warp"] = getattr(mujoco_warp, "__version__", None)
 except Exception as e:
     out["error"] = (out["error"] + "; " if out["error"] else "") + "无法导入 mujoco_warp: " + repr(e)
-print("ROBOOH_PROBE " + json.dumps(out))
+print("RoboSim_PROBE " + json.dumps(out))
 """
 
 _MJSWAN_PROBE = (
@@ -79,7 +79,7 @@ _MJSWAN_PROBE = (
     "        out[name] = m.version(name)\n"
     "    except Exception:\n"
     "        out[name] = None\n"
-    "print('ROBOOH_PROBE ' + json.dumps(out))\n"
+    "print('RoboSim_PROBE ' + json.dumps(out))\n"
 )
 
 _LEROBOT_VERSION = (
@@ -91,7 +91,7 @@ _LEROBOT_VERSION = (
     "print(v or '')\n"
 )
 
-MARKER = "ROBOOH_PROBE "
+MARKER = "RoboSim_PROBE "
 
 
 class ToolchainStatus(BaseModel):
@@ -398,7 +398,7 @@ try:
     out["torch"] = torch.__version__
 except Exception as e:
     note("无法导入 torch: " + repr(e))
-print("ROBOOH_PROBE " + json.dumps(out))
+print("RoboSim_PROBE " + json.dumps(out))
 """
 
 _MJRL_FIX = "按该仓库的 README 建好环境：克隆仓库，在里面创建 conda 环境并 pip install -e ."

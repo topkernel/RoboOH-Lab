@@ -75,9 +75,10 @@ async def test_env_without_conda_sh_falls_back_to_path_and_prefix(tmp_path: Path
 async def test_env_can_be_extended_per_toolchain(tmp_path: Path) -> None:
     root = _fake_conda(tmp_path, "lerobot")
     toolchain = CondaToolchain(
-        "lerobot", ToolchainSettings(kind="conda", name="lerobot", conda_root=root, env={"ROBOOH_EXTRA": "1"})
+        "lerobot",
+        ToolchainSettings(kind="conda", name="lerobot", conda_root=root, env={"RoboSim_EXTRA": "1"}),
     )
-    assert (await toolchain.env())["ROBOOH_EXTRA"] == "1"
+    assert (await toolchain.env())["RoboSim_EXTRA"] == "1"
 
 
 def test_conda_root_discovery(monkeypatch, tmp_path: Path) -> None:

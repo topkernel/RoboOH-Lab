@@ -105,7 +105,7 @@ def test_the_controller_regulates_to_its_target():
 
 
 def test_metadata_agrees_with_the_models():
-    """`robooh.json` describes what the bundle ships, or the benches would offer what does not exist."""
+    """`RoboSim.json` describes what the bundle ships, or the benches would offer what does not exist."""
     build, document, policies = builtin.cartpole_build()
     scene = build.scenes[0]
     manifest_scene = document["projects"][0]["scenes"][0]

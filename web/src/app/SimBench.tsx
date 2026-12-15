@@ -233,7 +233,7 @@ export function SimBench() {
         <div className="topbar-left">
           <span className="brand">
             <i className="brand-mark" aria-hidden="true" />
-            RoboOH-Lab
+            RoboSim
           </span>
           <nav className="topbar-nav" aria-label="五个台">
             {BENCHES.map(([bench, what], k) => (
