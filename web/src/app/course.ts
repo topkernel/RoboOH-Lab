@@ -203,7 +203,7 @@ export const MODULES: Module[] = [
     lessons: [
       {
         number: 14,
-        title: '端侧部署：把模型装进国产芯片',
+        title: '端侧部署：把模型装进机器人',
         inLab: '部署台：转换、精度对比、延迟预算',
         benches: ['部署台'],
         standing: 'not_begun',

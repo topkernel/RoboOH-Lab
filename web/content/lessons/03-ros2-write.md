@@ -34,7 +34,7 @@ Lab 里现在还没有 ROS 2 的下发通道（话题桥没做），所以在 La
 - **不带时间戳的位置流**：按固定周期一条一条发，控制器收到一条消化一条，节奏就是时间。简单，但发送的节奏必须稳。
 - **带时间戳的轨迹**：一串点，每个点带「从出发起第几秒到这儿」，控制器自己插值。中途推理卡了一下，轨迹还能照着走。
 
-指令流进了底座以后怎么变成电机的转动，是 RoboFrame 的事。这门课只认契约：上面发的是契约里写的样子，底下按契约执行。
+指令流进了底座以后怎么变成电机的转动，是机器人底座的事。这门课只认契约：上面发的是契约里写的样子，底下按契约执行。
 
 ## 断流时怎么办
 
@@ -44,7 +44,7 @@ Lab 里现在还没有 ROS 2 的下发通道（话题桥没做），所以在 La
 
 ## 文档
 
-::paper what="文档" title="ROS 2 Humble 官方文档 · Concepts" link="https://docs.ros.org/en/humble/Concepts.html" says="这一讲对照 Services、Actions、QoS 三章。RoboFrame 文档里关于动作分发（action_dispatch）与契约 YAML 的章节，配合第 10 讲的技能一起读。"
+::paper what="文档" title="ROS 2 Humble 官方文档 · Concepts" link="https://docs.ros.org/en/humble/Concepts.html" says="这一讲对照 Services、Actions、QoS 三章；讲通信模型与用法，不读源码。"
 
 ## 动手：动作缺位、动作补上、你来发
 

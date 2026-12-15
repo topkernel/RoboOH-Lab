@@ -26,7 +26,7 @@ const BENCHES: [Bench, string][] = [
   ['采集台', '做示范，攒数据'],
   ['训练台', '让模型从数据里学'],
   ['评测台', '看它学得怎么样'],
-  ['部署台', '把模型放到板子上'],
+  ['部署台', '把模型放到机器人上'],
 ]
 
 type RailTab = DockTab | 'internals' | 'viewport' | 'lesson'

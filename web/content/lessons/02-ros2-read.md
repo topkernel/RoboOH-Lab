@@ -124,7 +124,7 @@ ROS 2 是机器人**内部**的中间件，管的是机器人上各进程之间�
 
   对齐怎么做、存成什么格式，自己定——只要第 4 讲读得出来。
 - **订阅了但没数据**：先 `ros2 topic info <话题> --verbose` 对比两端的 QoS。
-- **板端看不到话题**：确认两端的 `ROS_DOMAIN_ID` 和 `RMW_IMPLEMENTATION` 一致（板端文档用的是 CycloneDDS：`rmw_cyclonedds_cpp`）。
+- **机器人上看不到话题**：确认两端的 `ROS_DOMAIN_ID` 和 `RMW_IMPLEMENTATION` 一致。
 
 </details>
 

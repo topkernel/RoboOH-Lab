@@ -36,7 +36,7 @@ time: 讲授 10 分钟 · 上机 18 分钟
 
 一套机器人系统常分成三层。前两层是「小脑」，最后一层是「大脑」：
 
-- **System 0 · 运动控制**（小脑）—— 现成的底座（RoboFrame）负责。指令流怎么变成电机的转动，不是这门课的主要内容。
+- **System 0 · 运动控制**（小脑）—— 机器人自带的底座负责。指令流怎么变成电机的转动，不是这门课的主要内容。
 - **System 1 · 动作策略**（小脑）—— 把看到的、听到的变成动作。重点讲：VLA、世界动作模型。
 - **System 2 · 认知与规划**（大脑）—— 重点讲：技能、Agent 编排、RUA。
 
@@ -51,12 +51,7 @@ time: 讲授 10 分钟 · 上机 18 分钟
 
 ## 跑在什么上面
 
-它们都跑在**同一套软件栈**上：基于 OpenHarmony，覆盖从大脑到小脑的各个层次。其中两个组件要记住名字：
-
-- **RoboMaestro** —— 负责具身智能体的运行和调度，让感知、决策、规划、控制协同运行。
-- **RoboFrame** —— 负责本体抽象，屏蔽不同机器人在硬件和控制接口上的差异。
-
-四周是这些：训练用昇腾等芯片，端侧推理用瑞芯微、后摩等芯片；中间件是 ROS 2；数据与训练接 LeRobot；仿真用 oh_robot_sim（Gazebo、MuJoCo）。
+这门课**不绑定任何操作系统和平台**。用到的东西：中间件是 ROS 2；数据与训练接 LeRobot；仿真用 Gazebo、MuJoCo 这类物理引擎。
 
 你现在开着的这个网页 **RoboSim**，是在线 Lab 的仿真台——五个台里先做出来的那个。场景、机器人和物理引擎（MuJoCo，编成了浏览器能跑的样子）都在浏览器里，什么都不用装。
 
@@ -66,7 +61,7 @@ time: 讲授 10 分钟 · 上机 18 分钟
 | --- | --- | --- |
 | **VLA**（视觉—语言—动作模型） | 看着画面、听着指令，直接输出动作 | SmolVLA、π0 / π0.5、GR00T N1、OpenVLA |
 | **WAM**（世界动作模型） | 预测做了之后会怎样，再用预测来指导动作 | DreamZero、GR00T 2 |
-| **Agent 编排** | 先规划，再调用已有的技能 | RoboFrame 技能链、Hi Robot |
+| **Agent 编排** | 先规划，再调用已有的技能 | Hi Robot |
 | **RUA**（Robot-Use Agent） | 大模型直接操作机器人，像操作电脑一样 | OpenRUA、uni-robot-agent、ORA |
 
 四种范式都做出了效果，又没有收敛，所以每一种都学。它们也不是完全独立的：
@@ -142,19 +137,9 @@ time: 讲授 10 分钟 · 上机 18 分钟
 <summary>提示卡（卡住再看）</summary>
 
 - **Lab 画面是黑的**：先点一下画面拿到控制权；还是黑，多半是渲染后端没起来。
-- **本地仿真**：在 LeRobot 的 pusht 环境里，用课程提供的 checkpoint 跑一局策略；再把 oh_robot_sim 起一个空场景，确认能跑。入口是 `gym_pusht/PushT-v0`；没有显示的环境（SSH）开不了窗口，改离屏渲染。引擎选 Gazebo 或 MuJoCo 都行，先起空场景，再加机器人；安装步骤看 oh_robot_sim 的 README 与 DEVELOP。
-- **连板子**（写法出自 RoboFrame 仓库的板端文档）：
-
-  ```bash
-  hdc list targets                               # 应看到设备
-  hdc tmode port 8710                            # 切到网络调试；再用 hdc shell ifconfig 看板端 IP
-  ssh root@<板IP>                                # 首次登录前，按仓库文档在板上配一次 sshd
-  ls /data/roboframe/scripts/                   # 板端统一环境脚本在这里（以 .env 结尾）
-  . /data/roboframe/scripts/<环境脚本>.env      # 加载它，ROS 2 命令从这里来
-  ros2 topic list                                # 能列出话题，说明板端的 ROS 2 环境是通的
-  ```
-
-- **板端 `ros2 topic list` 报错，或两端互相发现不到**：板端文档用的是 CycloneDDS，两端都设 `export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`；PC 和板子之间还要 `ROS_DOMAIN_ID` 一致。
+- **本地仿真**：在 LeRobot 的 pusht 环境里，用课程提供的 checkpoint 跑一局策略。入口是 `gym_pusht/PushT-v0`；没有显示的环境（SSH）开不了窗口，改离屏渲染。再在 Gazebo 或 MuJoCo 里起一个空场景，确认能跑，然后加机器人。
+- **连机器人**：按你的机器人自带的说明，登到它的计算单元上。那里能运行 `ros2 topic list`，说明机器人的 ROS 2 环境是通的。
+- **机器人上 `ros2 topic list` 报错，或两端互相发现不到**：确认两端的 `RMW_IMPLEMENTATION` 和 `ROS_DOMAIN_ID` 一致（第 2 讲）。
 
 </details>
 
