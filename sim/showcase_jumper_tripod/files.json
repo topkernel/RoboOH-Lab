@@ -1,0 +1,28 @@
+{
+  "files": [
+    "LICENSE",
+    "NOTICE",
+    "RoboSim.json",
+    "THIRD_PARTY_LICENSES.md",
+    "files.json",
+    "manifest.json",
+    "robosim/jumper_tripod/mdp/trained/actuator/ServoCurveActuator_0.onnx",
+    "robosim/jumper_tripod/mdp/trained/command/twist.onnx",
+    "robosim/jumper_tripod/mdp/trained/event/base_com.onnx",
+    "robosim/jumper_tripod/mdp/trained/event/foot_friction.onnx",
+    "robosim/jumper_tripod/mdp/trained/event/reset_base.onnx",
+    "robosim/jumper_tripod/mdp/trained/event/reset_robot_joints.onnx",
+    "robosim/jumper_tripod/mdp/trained/obs/actions.onnx",
+    "robosim/jumper_tripod/mdp/trained/obs/actuator_force.onnx",
+    "robosim/jumper_tripod/mdp/trained/obs/base_ang_vel.onnx",
+    "robosim/jumper_tripod/mdp/trained/obs/command.onnx",
+    "robosim/jumper_tripod/mdp/trained/obs/gait_phase.onnx",
+    "robosim/jumper_tripod/mdp/trained/obs/joint_pos.onnx",
+    "robosim/jumper_tripod/mdp/trained/obs/joint_vel.onnx",
+    "robosim/jumper_tripod/mdp/trained/obs/projected_gravity.onnx",
+    "robosim/jumper_tripod/mdp/trained/term/terminations.onnx",
+    "robosim/jumper_tripod/policy/trained.onnx",
+    "robosim/jumper_tripod/scene.mjz",
+    "robosim/licenses/LICENSE.mjlab"
+  ]
+}

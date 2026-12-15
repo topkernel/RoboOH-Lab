@@ -1,0 +1,11 @@
+{
+  "files": [
+    "RoboSim.json",
+    "files.json",
+    "manifest.json",
+    "robosim/cartpole/policy/balance.onnx",
+    "robosim/cartpole/policy/manual.onnx",
+    "robosim/cartpole/policy/none.onnx",
+    "robosim/cartpole/scene.mjz"
+  ]
+}

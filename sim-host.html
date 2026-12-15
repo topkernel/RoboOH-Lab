@@ -67,9 +67,6 @@
          "载入 ONNX" sits beside its button, and is of the same kind. */
       .RoboSim-internals-toggle,
       .RoboSim-own-policy {
-        position: absolute;
-        left: 12px;
-        top: 12px;
         padding: 6px 14px;
         border: 1px solid rgba(255, 255, 255, 0.24);
         border-radius: 999px;
@@ -78,8 +75,21 @@
         font: 13px/1.2 system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
         cursor: pointer;
       }
-      .RoboSim-own-policy {
+      .RoboSim-internals-toggle {
+        position: absolute;
+        left: 12px;
+        top: 12px;
+      }
+      /* "打开场景包" and "载入 ONNX" in a row beside it; a hidden one leaves no gap. */
+      .RoboSim-own-tools {
+        position: absolute;
         left: 96px;
+        top: 12px;
+        display: flex;
+        gap: 8px;
+      }
+      .RoboSim-own-policy[hidden] {
+        display: none;
       }
       .RoboSim-internals-toggle:hover,
       .RoboSim-internals-toggle.is-open,
@@ -490,7 +500,7 @@
         white-space: pre;
       }
     </style>
-    <script type="module" crossorigin src="./assets/sim-host-W40Qf3Xi.js"></script>
+    <script type="module" crossorigin src="./assets/sim-host-D7gN5DtN.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/scripts-BNHQ-R09.js">
   </head>
   <body>

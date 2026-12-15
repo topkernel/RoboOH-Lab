@@ -1,0 +1,9 @@
+{
+  "files": [
+    "RoboSim.json",
+    "files.json",
+    "manifest.json",
+    "robosim/arm101_fold/policy/teleop.onnx",
+    "robosim/arm101_fold/scene.mjz"
+  ]
+}
