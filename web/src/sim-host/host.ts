@@ -25,6 +25,8 @@ import type {
   CommandInfo,
   LoadedInfo,
   FromHost,
+  OwnPolicy,
+  PolicyFile,
   SimFeature,
   SimState,
   TapFrame,
@@ -36,6 +38,7 @@ import { armPlugins } from './arms'
 import { fetchJson, loadEngine, loadManifestReader } from './engine'
 import { InternalsPanel, type InternalsView, type LoopView, type SceneFile } from './internals'
 import { ikPlugin, ikTerms, type IkCommand } from './ik'
+import { describe, onnxSignature, unfit, type OnnxSignature } from './onnxMeta'
 import type {
   Bytes,
   ByteSource,
@@ -537,6 +540,11 @@ export class SimHost {
     this.transport.emitToPage({ type: 'backend', connected })
   }
 
+  /** Says something over the viewport for a while: for a page with no controls of its own to show it. */
+  notice(message: string): void {
+    this.status.notice(message)
+  }
+
   /** Tell the backend which endpoint this is and what it can do for its scene. */
   register(): boolean {
     if (!this.loaded) return false
@@ -563,6 +571,11 @@ export class SimHost {
     this.loading = true
     try {
       await this.loadScene(message)
+    } catch (error) {
+      // "Retry" asks for the scene with its own policy: a file that would not go on is not
+      // sent again.
+      if (message.policy_file && this.lastLoad === message) this.lastLoad = { ...message, policy_file: undefined }
+      throw error
     } finally {
       this.loading = false
     }
@@ -595,11 +608,15 @@ export class SimHost {
     const policyEntry = asked ? this.pick(sceneEntry.policies, asked, '策略') : null
     const described = policyEntry ? sceneMeta?.policies.find((policy) => policy.id === policyEntry.id) : undefined
     const role: PolicyRole | null = policyEntry ? (described?.role ?? 'policy') : null
+    // What the page calls them, where it says; the bundle's own names otherwise.
+    const sceneName = sceneMeta?.name ?? sceneEntry.name
+    const policyName = described?.name ?? policyEntry?.name ?? null
 
     // `buildScene()` resolves the default policy's bytes; the asked-for one is attached here.
     const sceneInput = await sceneEntry.buildScene()
     sceneInput.plugins = { ...sceneInput.plugins, ...allPlugins }
-    const policyInput: PolicyInput | null = policyEntry
+    // What the scene came with for the policy slot.
+    const bundled: PolicyInput | null = policyEntry
       ? withSideTap(
           await (async () => {
             const built = await policyEntry.build()
@@ -607,6 +624,12 @@ export class SimHost {
           })(),
         )
       : null
+    // A person's own model takes that slot with everything but its bytes kept.
+    const contract: Record<string, unknown> = { ...(described?.contract ?? {}) }
+    let own = message.policy_file
+      ? this.ownPolicy(message.policy_file, bundled, contract, sceneName, policyName)
+      : null
+    let policyInput: PolicyInput | null = own?.input ?? bundled
     sceneInput.policy = policyInput
     // The panel shows the files of the scene that is being loaded, not of the one before.
     this.model = sceneInput.model
@@ -645,18 +668,32 @@ export class SimHost {
     // Held at an episode's end when its policy is changed, the scene goes on with the new
     // policy's first episode, as a scene newly loaded does; paused by hand, it stays paused.
     const resume = sameScene && engine.getState().mdp.frozenBy != null
-    this.status.show(`正在加载「${sceneEntry.name}」…`)
+    this.status.show(`正在加载「${sceneName}」…`)
+    // Set when the slot took a person's own model and the engine could not run it: the scene
+    // goes on with its own policy, and the page hears of the file once it is up.
+    let failure: SimHostError | null = null
     try {
       if (sameScene) await engine.setPolicy(policyInput)
       else await engine.loadScene(sceneInput)
     } catch (error) {
-      this.engineError = engine.getState().error?.message ?? null
-      this.status.failed(`「${sceneEntry.name}」没能加载`, reasonOf(error))
-      throw new SimHostError(
-        'load_failed',
-        `场景「${sceneEntry.name}」没能加载：${reasonOf(error)}`,
-        '打开浏览器控制台看完整报错；确认场景包完整，或换一个场景。',
+      if (!own) throw this.loadFailed(sceneName, error)
+      // What the file declares of itself fit; its graph did not. The engine keeps nothing of a
+      // policy that fails, so the scene's own goes back in rather than none.
+      failure = new SimHostError(
+        'own_policy_failed',
+        `「${own.shown.name}」放上了「${sceneName}」的策略位，引擎却没能运行它：${reasonOf(error)}`,
+        '文件声明的输入输出是对的，问题在计算图里面。场景已经放回自己的策略在跑；换一个导出的文件再试。',
       )
+      policyInput = bundled
+      sceneInput.policy = policyInput
+      this.status.show(`「${own.shown.name}」没能运行，正在放回「${sceneName}」自己的策略…`)
+      own = null
+      try {
+        if (sameScene) await engine.setPolicy(policyInput)
+        else await engine.loadScene(sceneInput)
+      } catch (again) {
+        throw this.loadFailed(sceneName, again)
+      }
     }
 
     this.meta = sceneMeta
@@ -675,19 +712,22 @@ export class SimHost {
     this.hideRays(policyInput)
 
     const state = engine.getState()
-    const contract: Record<string, unknown> = { ...(described?.contract ?? {}) }
     this.actionNames = this.meta?.record?.action_names ?? []
     // Shown by the side group, where there is one: its joints, its command, and the policy's action.
     if (policyInput && sideTerm(policyInput)) {
       contract.obs_order = sideObsOrder(policyInput)
       this.actionNames = drivenJoints(policyInput)
     }
+    const running = own?.shown ?? null
     const info: LoadedInfo = {
       scene_key: `${message.build_id}:${project.id}:${sceneEntry.id}`,
       build_id: message.build_id,
+      project_id: project.id,
+      scene_id: sceneEntry.id,
       policy_id: policyEntry?.id ?? null,
-      policy_name: policyEntry?.name ?? null,
+      policy_name: running ? `本地 · ${running.name}` : policyName,
       policy_role: role,
+      policy_file: running,
       features: this.features(policyInput, state),
       contract,
       obs_dim: typeof contract.obs_dim === 'number' ? contract.obs_dim : null,
@@ -719,6 +759,81 @@ export class SimHost {
     this.status.hide()
     this.transport.emit({ type: 'loaded', ...info })
     this.register()
+    if (failure) throw failure
+  }
+
+  private loadFailed(scene: string, error: unknown): SimHostError {
+    this.engineError = this.engine?.getState().error?.message ?? null
+    this.status.failed(`「${scene}」没能加载`, reasonOf(error))
+    return new SimHostError(
+      'load_failed',
+      `场景「${scene}」没能加载：${reasonOf(error)}`,
+      '打开浏览器控制台看完整报错；确认场景包完整，或换一个场景。',
+    )
+  }
+
+  /**
+   * A person's own ONNX model for the scene's policy slot: the slot's config, plugins and
+   * observation terms, with the file's bytes where the scene's model was. Whether the file
+   * belongs there is told from what it declares of itself, before the engine sees it — the
+   * engine would turn away most of what does not fit only once it runs, and a model with a
+   * second input, having nothing to feed it, would run without.
+   */
+  private ownPolicy(
+    file: PolicyFile,
+    bundled: PolicyInput | null,
+    contract: Record<string, unknown>,
+    scene: string,
+    replaces: string | null,
+  ): { input: PolicyInput; shown: OwnPolicy } {
+    if (!bundled) {
+      throw new SimHostError(
+        'no_policy_slot',
+        `「${scene}」这时没有策略在跑，没有位置放「${file.name}」`,
+        '先从策略菜单给场景选一个策略，再把你的模型换到它的位置上。',
+      )
+    }
+    const bytes: unknown = file.bytes
+    if (!bytes || typeof (bytes as ArrayBuffer).byteLength !== 'number') {
+      throw new SimHostError('not_onnx', `「${file.name}」没有带来文件的内容`, '重新选一次这个文件。')
+    }
+    let signature: OnnxSignature
+    try {
+      signature = onnxSignature(bytes as ArrayBuffer)
+    } catch (error) {
+      throw new SimHostError(
+        'not_onnx',
+        `「${file.name}」读不出模型：${reasonOf(error)}`,
+        '这里要的是训练脚本导出的 .onnx 文件。确认没有选错文件，文件也是完整的。',
+      )
+    }
+    const obs = contract.obs_dim
+    if (typeof obs !== 'number') {
+      throw new SimHostError(
+        'policy_mismatch',
+        `「${scene}」的策略位没有写明观测有多少维，没法核对「${file.name}」放不放得下`,
+        '这是场景包缺了一项：RoboSim.json 里这个策略的 contract 要写上 obs_dim 和 act_dim。',
+      )
+    }
+    const act = typeof bundled.config.policy_num_actions === 'number' ? bundled.config.policy_num_actions : policyNames(bundled).length
+    const fit = unfit(signature, { obs, act })
+    if (fit.problem) {
+      throw new SimHostError(
+        'policy_mismatch',
+        `「${file.name}」放不进「${scene}」的策略位：${fit.problem}。`,
+        `这个位置要的是：一个 float32 的输入，形状 [1, ${obs}]，也就是 ${obs} 维观测；第一个输出 ${act} 个数，也就是动作。这个文件声明的是：${signature.inputs.map(describe).join('；') || '没有输入'} → ${signature.outputs.map(describe).join('；') || '没有输出'}。`,
+      )
+    }
+    return {
+      input: { ...bundled, onnx: bytes as ArrayBuffer },
+      shown: {
+        name: file.name,
+        size: (bytes as ArrayBuffer).byteLength,
+        replaces,
+        signature: { inputs: signature.inputs.map(describe), outputs: signature.outputs.map(describe) },
+        open: fit.open,
+      },
+    }
   }
 
   /**
@@ -1066,6 +1181,7 @@ export class SimHost {
       phase: state.phase,
       loading: state.loading,
       policy_id: this.loaded?.info.policy_id ?? null,
+      policy_file: this.loaded?.info.policy_file?.name ?? null,
       episode: tracker.current?.episode ?? state.mdp.episode,
       episode_time: this.episodeTime(),
       episode_steps: this.episodeSteps(),
@@ -1163,6 +1279,7 @@ export class SimHost {
       survived: false,
       final_joint_pos: finalJointPos,
       policy_id: this.loaded?.info.policy_id ?? null,
+      policy_file: this.loaded?.info.policy_file?.name ?? null,
     }
     this.lastEnd = { episode, term: ended, steps }
     this.transport.emit(end)

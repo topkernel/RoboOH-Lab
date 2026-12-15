@@ -9,11 +9,16 @@
  * With `demo=1` the scene's own demonstration starts as soon as it has loaded. The scene runs
  * its default policy unless `policy=` names another one, or asks for `none`. With `internals=1`
  * the panel that shows what goes on under the viewport starts open (the key `I` toggles it).
+ *
+ * Opened on its own, a person's own model can be put in the scene's policy slot from a button
+ * over the viewport: the file is read there, checked against the slot, and goes no further
+ * than the engine.
  */
 
 import { fetchJson } from './engine'
 import { SimHost } from './host'
 import { createTransport } from './transport'
+import type { FromHost } from '../shared/protocol'
 
 const viewport = document.getElementById('viewport')
 if (!viewport) throw new Error('sim-host.html 缺少 #viewport')
@@ -36,9 +41,12 @@ async function engineVersion(): Promise<string> {
 // level the console keeps out of sight (show "Verbose" to see it).
 const alone = window.parent === window && !window.opener
 let telemetryAt = -Infinity
+// What the viewport should say of its own messages, once there is a host to say it with.
+let react: ((message: FromHost) => void) | null = null
 const transport = createTransport({
   log: (...args) => console.debug(...args),
   mirror: (message) => {
+    react?.(message)
     if (!alone) return
     if (message.type !== 'state') console.info('[仿真视口]', message)
     else if (performance.now() - telemetryAt >= 1000) {
@@ -53,6 +61,57 @@ transport.onMessage = (message, from) => host.handle(message, from)
 transport.onBackendChange = (connected) => {
   if (connected) host.register()
   host.announceBackend(connected)
+}
+
+// The file goes into the slot of the policy now selected; the scene's own choice when none is.
+async function putOwn(file: File): Promise<void> {
+  const info = host.info
+  if (!info) return
+  host.handle(
+    {
+      type: 'load',
+      build_id: info.build_id,
+      project_id: info.project_id,
+      scene_id: info.scene_id,
+      ...(info.policy_id ? { policy_id: info.policy_id } : {}),
+      policy_file: { name: file.name, bytes: await file.arrayBuffer() },
+    },
+    'app',
+  )
+}
+
+if (alone) {
+  const button = document.createElement('button')
+  const input = document.createElement('input')
+  button.type = 'button'
+  button.className = 'RoboSim-own-policy'
+  button.textContent = '载入 ONNX'
+  button.title = '选一个自己训练出来的 .onnx 文件，放到这个场景的策略位上跑'
+  // Until it is known whether the scene has a policy slot at all.
+  button.hidden = true
+  input.type = 'file'
+  input.accept = '.onnx'
+  input.hidden = true
+  button.addEventListener('click', () => input.click())
+  input.addEventListener('change', () => {
+    const file = input.files?.[0]
+    // Cleared, so that picking the same file again asks again.
+    input.value = ''
+    if (file) void putOwn(file)
+  })
+  viewport.append(input, button)
+
+  // With no page around it, what becomes of a file is said over the viewport.
+  const refused = new Set(['not_onnx', 'policy_mismatch', 'no_policy_slot', 'own_policy_failed'])
+  react = (message) => {
+    if (message.type === 'loaded') button.hidden = !host.sceneMeta?.policies.length
+    if (message.type === 'loaded' && message.policy_file) {
+      const { name, replaces } = message.policy_file
+      host.notice(`正在跑你的模型「${name}」${replaces ? `，放在「${replaces}」的位置上` : ''}。`)
+    } else if (message.type === 'error' && refused.has(message.code)) {
+      host.notice(`${message.reason}${message.fix ? ` ${message.fix}` : ''}`)
+    }
+  }
 }
 
 const params = new URLSearchParams(window.location.search)

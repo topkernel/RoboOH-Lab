@@ -45,13 +45,38 @@ export interface TerminationInfo {
   label: string
 }
 
+/** A person's own policy, as the file they picked: its bytes go in place of the scene's. */
+export interface PolicyFile {
+  /** The file's name, as the page shows it. */
+  name: string
+  bytes: ArrayBuffer
+}
+
+/** What a person's own model declares of itself, as a panel shows it. */
+export interface OwnPolicy {
+  name: string
+  /** File size in bytes. */
+  size: number
+  /** The policy of the scene it displaced, by name; null when the scene ran without one. */
+  replaces: string | null
+  /** Its inputs and outputs as the file declares them, one line each: `obs: float32 [1, 411]`. */
+  signature: { inputs: string[]; outputs: string[] }
+  /** A dimension the model leaves open, whose length is only known once the model runs. */
+  open: boolean
+}
+
 /** Everything a bench needs to draw its controls for the scene now in the viewport. */
 export interface LoadedInfo {
   scene_key: string
   build_id: string
+  project_id: string
+  scene_id: string
   policy_id: string | null
+  /** The scene's own policy by name; a person's own model as `本地 · <file>`. */
   policy_name: string | null
   policy_role: 'policy' | 'manual' | 'none' | null
+  /** The person's own model running in place of the scene's policy, when one is. */
+  policy_file: OwnPolicy | null
   features: SimFeature[]
   contract: Record<string, unknown>
   obs_dim: number | null
@@ -90,6 +115,8 @@ export interface SimState {
   phase: 'running' | 'paused'
   loading: boolean
   policy_id: string | null
+  /** The person's own model running in place of that policy, by file name; null when the scene's own runs. */
+  policy_file: string | null
   episode: number
   /** Seconds since the episode began. */
   episode_time: number
@@ -127,6 +154,8 @@ export interface EpisodeResult {
 
 export interface EpisodeEnd extends EpisodeResult {
   policy_id: string | null
+  /** The person's own model that ran, by file name; null when the scene's policy did. */
+  policy_file: string | null
 }
 
 /** A recorded episode in RoboSim's raw layout (design §5.11): parallel arrays, one entry per frame. */
@@ -168,6 +197,11 @@ export type ToHost =
     base_path?: string
     /** Seeds the scene's reset randomisation, so a run can be repeated. */
     seed?: number
+    /**
+     * A person's own ONNX model to run in the scene's policy slot instead of the one asked for.
+     * The host checks what the file declares against the slot before it is trusted with it.
+     */
+    policy_file?: PolicyFile
   })
   | (Correlated & { type: 'command'; command: string; value: number })
   | (Correlated & { type: 'play' })

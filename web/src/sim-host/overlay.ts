@@ -1,7 +1,7 @@
 /**
- * A line of text over the viewport while a scene loads, and the message a failed load
- * leaves there — with its own "retry", for when the engine could not draw anything for the
- * page to draw over.
+ * A line of text over the viewport while a scene loads, the message a failed load leaves
+ * there — with its own "retry", for when the engine could not draw anything for the page to
+ * draw over — and a note that stays a while.
  */
 
 export class StatusOverlay {
@@ -33,16 +33,30 @@ export class StatusOverlay {
 
   show(message: string): void {
     this.text.textContent = message
-    this.element.classList.remove('is-failed')
+    this.element.classList.remove('is-failed', 'is-notice')
     this.retry.hidden = true
     this.element.hidden = false
   }
 
   failed(title: string, reason: string): void {
     this.text.textContent = `${title}。${reason}`
+    this.element.classList.remove('is-notice')
     this.element.classList.add('is-failed')
     this.retry.hidden = this.onRetry === null
     this.element.hidden = false
+  }
+
+  /** A line that stays a while: what came of something asked for outside the viewport's controls. */
+  notice(message: string, ms = 12000): void {
+    this.text.textContent = message
+    this.element.classList.remove('is-failed')
+    this.element.classList.add('is-notice')
+    this.retry.hidden = true
+    this.element.hidden = false
+    window.setTimeout(() => {
+      // Only the line it was shown with goes: one shown since it is left alone.
+      if (this.element.classList.contains('is-notice') && this.text.textContent === message) this.hide()
+    }, ms)
   }
 
   hide(): void {
