@@ -91,6 +91,12 @@ def main() -> int:
     threads = args.cpu_threads or min(os.cpu_count() or 1, 8, args.num_envs)
     print(f"[mjrl] backend={args.backend} device={args.device} num_envs={args.num_envs} threads={threads}")
     print(f"[mjrl] task={args.task} model={model}")
+    if args.backend == "native" and args.num_envs != 64:
+        print(
+            f"[mjrl] warning: num_envs={args.num_envs} differs from this backend's default of 64. "
+            "PPO's effective batch size changes with it and the hyper-parameters need re-tuning -- "
+            "changing backend is not the same as changing machine and reproducing the same policy."
+        )
     if scene:
         print(f"[mjrl] scene={scene} (changes the look)")
     if args.tensorboard:

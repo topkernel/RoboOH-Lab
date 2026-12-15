@@ -44,6 +44,10 @@ from .models import (
 _RUN_DIR = re.compile(r"\[mjrl\] log directory\s*(\S+)")
 #: `[mjrl] task=jumper.tripod model=/path/to/jumper.xml`: what the run is training, as it says.
 _TRAINING = re.compile(r"\[mjrl\] task=(\S+) model=(\S+)")
+#: `[mjrl] warning: <text>`: a note the script prints on the run it was asked for — that the number
+#: of environments is not the one its hyper-parameters were tuned for, say. Kept with the job, so
+#: that it is seen beside the curves and not only in the log.
+_WARNING = re.compile(r"\[mjrl\] warning:\s*(.+)")
 _TRAIN_SCRIPT = Path("scripts") / "train.py"
 STAGE_ENV = {
     "PYTHONUNBUFFERED": "1",
@@ -171,6 +175,9 @@ class MjrlTrainExecutor(MjlabTrainExecutor):
                     "data": {"detail": "training", "task": found.group(1), "asset": found.group(2)},
                 }
             )
+        noted = _WARNING.search(line)
+        if noted:
+            events.append({"type": "warning", "data": {"detail": "script", "reason": noted.group(1)}})
         return [*events, *super().parse_line(state, stream, line, stage_name)]
 
     async def poll(

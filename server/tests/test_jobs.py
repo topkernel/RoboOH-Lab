@@ -24,6 +24,30 @@ def make_manager(settings, *, vla: bool = True, **kwargs) -> JobManager:
     return manager
 
 
+def test_a_warning_raised_from_several_places_is_kept_once_on_the_job(tmp_path: Path) -> None:
+    manager = make_manager(make_settings(tmp_path))
+    job = Job(
+        id="job_w",
+        kind=JobKind.dry_run,
+        paradigm="dry",
+        title="a build",
+        status=JobStatus.running,
+        config={},
+        created_at="2026-12-15T00:00:00.000+00:00",
+    )
+    log = EventLog()
+    for where in ("scene.py:66", "sim.py:252"):
+        manager._handle_event(
+            job,
+            log,
+            tmp_path / "metrics.jsonl",
+            {"type": "warning", "data": {"detail": "build", "reason": "same warning", "where": where}},
+        )
+    # Each event goes out; the job's list keeps the warning once.
+    assert job.warnings == ["same warning"]
+    assert [event.data["where"] for event in log.since(0)] == ["scene.py:66", "sim.py:252"]
+
+
 class GpuDryRun(DryRunExecutor):
     """The plain dry run under another name; `gpu: true` in its config makes it hold the GPU slot."""
 

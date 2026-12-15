@@ -277,12 +277,15 @@ def test_it_passes_on_what_the_run_says_it_trains_and_where(tmp_path: Path) -> N
     for line in (
         "[mjrl] task=jumper.tripod model=/repo/assets/jumper/jumper.xml",
         f"[mjrl] log directory logs/jumper/jumper.tripod/{STAMP}",
+        "[mjrl] warning: num_envs=8 differs from this backend's default of 64. Re-tune.",
     ):
         events += list(make_mjrl(tmp_path).parse_line(state, "stdout", line, "train"))
     assert state.run_dir == Path("logs/jumper/jumper.tripod") / STAMP
     assert [event["data"] for event in events] == [
         {"detail": "training", "task": "jumper.tripod", "asset": "/repo/assets/jumper/jumper.xml"},
         {"detail": "run_dir", "run_dir": f"logs/jumper/jumper.tripod/{STAMP}"},
+        # The script's own note on the run, kept as a warning of the job.
+        {"detail": "script", "reason": "num_envs=8 differs from this backend's default of 64. Re-tune."},
     ]
 
 
@@ -467,6 +470,8 @@ async def test_a_job_on_the_processor_from_submission_to_what_it_leaves_behind(t
         f"{repo}/assets/jumper/jumper.xml",
     )
     assert details["run_dir"]["run_dir"] == f"logs/jumper/jumper.tripod/{STAMP}"
+    # The run was asked for the processor's usual 64 environments, so the script had no note.
+    assert done.warnings == [] and [e.data for e in events if e.type == "warning"] == []
 
     # What it left: a checkpoint at the first iteration, every fifty, and at the last; the one
     # export holds the last policy saved, so it is the last checkpoint's and no other's.
@@ -481,6 +486,19 @@ async def test_a_job_on_the_processor_from_submission_to_what_it_leaves_behind(t
     assert done.artifacts["videos"] == []
 
 
+async def test_what_the_script_notes_about_the_run_stays_with_the_job(tmp_path: Path) -> None:
+    manager = make_manager(tmp_path, checkout(tmp_path))
+    job = await manager.submit(manager.executor_for("rl"), {"task": "jumper.tripod", "num_envs": 8})
+    done = await wait_done(manager, job.id)
+    # Asked for eight environments where the backend's hyper-parameters were tuned for 64: the
+    # script says so at the top of its output, and the job keeps it — once, however often it ran.
+    (said,) = done.warnings
+    assert said.startswith("num_envs=8 differs from this backend's default of 64.")
+    assert "hyper-parameters need re-tuning" in said
+    events = manager.log(job.id).since(0)
+    assert [(e.type, e.data["detail"]) for e in events if e.type == "warning"] == [("warning", "script")]
+
+
 async def test_a_job_stopped_halfway_keeps_the_checkpoints_it_saved(tmp_path: Path) -> None:
     manager = make_manager(tmp_path, checkout(tmp_path), pause=0.02)
     job = await manager.submit(manager.executor_for("rl"), {"task": "jumper.tripod", "max_iterations": 5000})
@@ -488,11 +506,15 @@ async def test_a_job_stopped_halfway_keeps_the_checkpoints_it_saved(tmp_path: Pa
     await until(lambda: (run_dir / "model_100.pt").exists())
     stopped = await manager.cancel(job.id)
     assert stopped.status == JobStatus.cancelled and stopped.error == "已取消"
-    # Every checkpoint it had saved is kept, and the newest has the export beside it. A machine
-    # that is busy for a moment may let the run save once more before the stop lands.
+    # Every checkpoint it had saved is kept. The one export belongs to the newest checkpoint
+    # saved before it was written: the last one — unless the stop landed between a save and its
+    # export, and then the one before it. A machine that is busy for a moment may also let the run
+    # save once more before the stop lands.
     steps = [c["step"] for c in stopped.artifacts["checkpoints"]]
     assert steps[:3] == [0, 50, 100] and len(steps) < 20, steps
-    assert stopped.artifacts["checkpoints"][-1]["onnx"] == str(run_dir / f"{STAMP}.onnx")
+    export = str(run_dir / f"{STAMP}.onnx")
+    owners = [c["step"] for c in stopped.artifacts["checkpoints"] if c["onnx"] == export]
+    assert owners == steps[-1:] or owners == steps[-2:-1], (owners, steps)
     assert stopped.metrics["last_step"] >= 100
 
 

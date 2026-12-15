@@ -563,7 +563,11 @@ class JobManager:
             job.artifacts["checkpoints"] = int(job.artifacts.get("checkpoints", 0)) + 1
             log.publish("checkpoint", data)
         elif kind == "warning":
-            job.warnings.append(str(data.get("reason") or data.get("detail")))
+            # Each one goes out as it comes; the job's own list keeps each warning once, however
+            # many places it was raised from (one warning of a build comes from four).
+            reason = str(data.get("reason") or data.get("detail"))
+            if reason not in job.warnings:
+                job.warnings.append(reason)
             log.publish("warning", data)
         else:
             log.publish(str(kind), data)
