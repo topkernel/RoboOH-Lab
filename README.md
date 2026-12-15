@@ -1,4 +1,4 @@
-# RoboOH-Lab
+# RoboSim
 
 **在浏览器里学具身智能的在线仿真实验室。** 打开网页就能跑仿真、用键盘遥操作机械臂、采集演示数据；接上后端，还能提交训练、回放训练出的策略、做评测。
 
@@ -53,7 +53,7 @@
 
 - **后端不导入任何训练框架。** torch、MuJoCo、LeRobot、mjlab 都不在后端进程里；后端用子进程调用各工具链自己的环境，所以装不了 NVIDIA 栈的机器也能跑后端。
 - **仿真在浏览器里。** 引擎是 [mjswan](https://github.com/ttktjmt/mjswan) 0.14.0（MuJoCo 编成 WebAssembly），连同模型文件一起随站点托管，不依赖外部 CDN。
-- **每个场景是一个自包含的场景包。** 里面是 mjswan 的清单、RoboOH 自己的元数据、MJCF 模型，以及策略的 ONNX 文件。场景包告诉页面这个场景是干什么的、怎么操作、能不能采集和评测。
+- **每个场景是一个自包含的场景包。** 里面是 mjswan 的清单、RoboSim 自己的元数据、MJCF 模型，以及策略的 ONNX 文件。场景包告诉页面这个场景是干什么的、怎么操作、能不能采集和评测。
 - **一切可见。** 这里是学习用的实验室：每个仿真、每次采集、每次训练，背后的原理、数据和代码都要能在页面上展开看，让学习者从一个现象一路看到它是怎么来的。这是全产品范围的要求，按台逐个落实，没做到的部分如实标「未开始」。
 
 ---
@@ -136,7 +136,7 @@ RoboSim_PYTHON="uv run --project server python" pnpm sim:builtins
 
 打开 <http://127.0.0.1:5173> 就是仿真台，布局是一个占满窗口的工作台，不需要后端：
 
-- **左边**是课程与场景的树。课程按 8 个模块列 15 讲，讲下面挂着它在 Lab 里能打开的场景；再往下，同一批场景按**开发范式**（规则控制、强化学习、模仿学习、VLA、WAM、Agent 编排、RUA）、按**本体**、按**模型**、按**场景**类别各归一遍。每行右端的点说明它能不能打开。哪个场景属于哪一讲、哪个范式，是场景包自己写的（`robooh.json` 的 `classification`），页面不写死。
+- **左边**是课程与场景的树。课程按 8 个模块列 15 讲，讲下面挂着它在 Lab 里能打开的场景；再往下，同一批场景按**开发范式**（规则控制、强化学习、模仿学习、VLA、WAM、Agent 编排、RUA）、按**本体**、按**模型**、按**场景**类别各归一遍。每行右端的点说明它能不能打开。哪个场景属于哪一讲、哪个范式，是场景包自己写的（`RoboSim.json` 的 `classification`），页面不写死。
 - **旁边**是一句话指挥面板。写一句话，或点一句现成的，机器人照着做；面板里逐条显示计划的想法、发出的工具调用（点开看完整参数）和仿真的反馈。
 - **画面**占满剩下的地方，上面只浮着几样：底部一条回合状态（第几回合、第几步、几秒、帧率与实时倍率，加上「推一下」「重置」），一句操作提示，回合结束时顶上一条「任务完成 — …」。
 - **右边**一列图标：仿真（收起所有面板）、看内部、链路、场景、按键。一次只开一个面板；画面始终至少留 460 像素，放不下时左边的面板会让位。窗口不到 1180 宽时，左侧的面板默认收起，画面左上角有两个按钮可以分别叫出来。
@@ -150,9 +150,9 @@ RoboSim_PYTHON="uv run --project server python" pnpm sim:builtins
 
 | 场景 | 地址 |
 | --- | --- |
-| 倒立摆 | `/sim-host.html?build=builtin_cartpole&project=robooh&scene=cartpole` |
-| 机械臂抓取 | `/sim-host.html?build=builtin_arm101_pick&project=robooh&scene=arm101_pick` |
-| 双臂叠毛巾 | `/sim-host.html?build=builtin_arm101_fold&project=robooh&scene=arm101_fold` |
+| 倒立摆 | `/sim-host.html?build=builtin_cartpole&project=robosim&scene=cartpole` |
+| 机械臂抓取 | `/sim-host.html?build=builtin_arm101_pick&project=robosim&scene=arm101_pick` |
+| 双臂叠毛巾 | `/sim-host.html?build=builtin_arm101_fold&project=robosim&scene=arm101_fold` |
 | 跳跳 · 三足步态（导入之后才有，见下文） | `/sim-host.html?build=showcase_jumper_tripod&project=RoboSim&scene=jumper_tripod` |
 
 操作方式：先点一下仿真画面，它拿到焦点后按键才生效。
@@ -164,7 +164,7 @@ RoboSim_PYTHON="uv run --project server python" pnpm sim:builtins
 | 双臂叠毛巾 | 同上，操作的是右臂 | 地址后加 `&demo=1` |
 | 跳跳 | ↑ / W 前进、↓ / S 后退、← / A 左转、→ / D 右转、Q / E 向左、向右平移；按住就发这条速度指令，松开交还给随机抽的指令。C：一直接管 / 交还 | 没有演示 |
 
-例如 `sim-host.html?build=builtin_arm101_fold&project=robooh&scene=arm101_fold&demo=1`。默认加载场景自带的策略；`&policy=none` 可以不带策略、只看物理。
+例如 `sim-host.html?build=builtin_arm101_fold&project=robosim&scene=arm101_fold&demo=1`。默认加载场景自带的策略；`&policy=none` 可以不带策略、只看物理。
 
 单独打开时，页面把它上报的消息写进浏览器控制台（事件在默认级别，遥测每秒一次、在 Verbose 级别），排查场景时可以直接看。
 
@@ -277,7 +277,7 @@ server/            后端（Python）
 web/               前端（TypeScript + React）
   src/app/        仿真台的工作台：课程数据与左侧的树、一句话指挥面板、停靠面板
   src/shared/      页面与仿真宿主之间的消息协议
-  src/sim-host/    仿真宿主：接入引擎、RoboOH 的 MDP 项、逆运动学指令、演示脚本、对话指令的工具
+  src/sim-host/    仿真宿主：接入引擎、RoboSim 的 MDP 项、逆运动学指令、演示脚本、对话指令的工具
 docs/              设计评审与设计文档
 ```
 

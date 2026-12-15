@@ -222,7 +222,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# ---- RoboOH-Lab ----
+# ---- RoboSim ----
 # Local configuration and runtime data
 RoboSim.toml
 data/
