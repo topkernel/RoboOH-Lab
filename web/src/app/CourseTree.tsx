@@ -9,6 +9,12 @@ import { firstOpen, growTree, keyOf, LESSONS, openable, plannedCount, type Scene
 import { Bolt, Book, Chevron, Cube, Layers, Robot, Stack } from './icons'
 
 interface Row {
+  /**
+   * Unique among the rows drawn: where in the tree this row is. A scene hangs under every
+   * branch that lists it, so its own id is not unique here.
+   */
+  key: string
+  /** What the row is: what a branch is opened under, and what a scene is selected by. */
   id: string
   depth: number
   label: string
@@ -38,12 +44,20 @@ const ICON: Record<TreeIcon, () => ReactNode> = {
   scene: Cube,
 }
 
-/** The rows to draw: a closed branch's rows are left out until it is opened. */
-function flatten(nodes: TreeNode[], depth: number, open: Set<string>, current: string | null, out: Row[]): void {
+/**
+ * The rows to draw: a closed branch's rows are left out until it is opened. A scene's key
+ * carries the branch it hangs under, because several list the same scene: given one key for
+ * them all, React takes the copies for one row and, at each re-render, duplicates a few and
+ * drops a few.
+ */
+function flatten(nodes: TreeNode[], depth: number, open: Set<string>, current: string | null, out: Row[], path = ''): void {
   for (const node of nodes) {
+    const id = keyOf(node)
+    // A branch and a lesson are each in the tree once.
+    const key = node.kind === 'branch' || node.kind === 'lesson' ? id : `${path}/${id}`
     if (node.kind === 'scene') {
-      const id = keyOf(node)
       out.push({
+        key,
         id,
         depth,
         label: node.ref.scene.name,
@@ -57,7 +71,8 @@ function flatten(nodes: TreeNode[], depth: number, open: Set<string>, current: s
       })
     } else if (node.kind === 'planned') {
       out.push({
-        id: keyOf(node),
+        key,
+        id,
         depth,
         label: node.item.name,
         title: node.item.name,
@@ -70,9 +85,9 @@ function flatten(nodes: TreeNode[], depth: number, open: Set<string>, current: s
         selection: { kind: 'planned', item: node.item },
       })
     } else if (node.kind === 'lesson') {
-      const id = keyOf(node)
       const isOpen = open.has(id)
       out.push({
+        key,
         id,
         depth,
         label: node.lesson.title,
@@ -84,11 +99,12 @@ function flatten(nodes: TreeNode[], depth: number, open: Set<string>, current: s
         open: isOpen,
         selection: { kind: 'lesson', lesson: node.lesson },
       })
-      if (isOpen) flatten(node.children, depth + 1, open, current, out)
+      if (isOpen) flatten(node.children, depth + 1, open, current, out, key)
     } else {
-      const isOpen = open.has(node.id)
+      const isOpen = open.has(id)
       out.push({
-        id: node.id,
+        key,
+        id,
         depth,
         label: node.label,
         title: node.note ? `${node.label}：${node.note}` : node.label,
@@ -107,7 +123,7 @@ function flatten(nodes: TreeNode[], depth: number, open: Set<string>, current: s
         expandable: node.children.length > 0,
         open: isOpen,
       })
-      if (isOpen) flatten(node.children, depth + 1, open, current, out)
+      if (isOpen) flatten(node.children, depth + 1, open, current, out, key)
     }
   }
 }
@@ -172,7 +188,7 @@ export function CourseTree({ refs, current, selected, onSelect }: Props) {
         const Icon = row.icon === 'lesson' ? null : ICON[row.icon]
         return (
           <li
-            key={row.id}
+            key={row.key}
             role="treeitem"
             aria-level={row.depth + 1}
             aria-expanded={row.expandable ? row.open : undefined}

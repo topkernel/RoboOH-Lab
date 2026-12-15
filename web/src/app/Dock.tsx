@@ -231,10 +231,10 @@ export function DetailPanel({ selection, isShown, onOpen, onSelectLesson, onClos
                 这个场景是用 mjswan 的 Builder 从任务构建出来的。构建时 Builder 说过下面这些话，原样留在这里，点开看；场景最终按什么物理设置推进，见上面策略一栏的「回合与物理」。
               </p>
               <ul className="plain build-notes">
-                {notes.map((note) => {
+                {notes.map((note, index) => {
                   const cut = note.indexOf(': ')
                   return (
-                    <li key={note}>
+                    <li key={`${index}:${note}`}>
                       <details>
                         <summary>{cut < 0 ? '构建' : note.slice(0, cut)}</summary>
                         <pre>{cut < 0 ? note : note.slice(cut + 2)}</pre>
@@ -248,8 +248,8 @@ export function DetailPanel({ selection, isShown, onOpen, onSelectLesson, onClos
           {scene.simplifications.length > 0 && (
             <Section title="省略了什么">
               <ul className="plain">
-                {scene.simplifications.map((line) => (
-                  <li key={line}>{line}</li>
+                {scene.simplifications.map((line, index) => (
+                  <li key={`${index}:${line}`}>{line}</li>
                 ))}
               </ul>
             </Section>

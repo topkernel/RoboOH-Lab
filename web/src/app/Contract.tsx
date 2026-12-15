@@ -124,8 +124,8 @@ function Lines({ lines }: { lines: (string | null)[] }) {
   if (shown.length === 0) return null
   return (
     <ul className="contract-lines">
-      {shown.map((line) => (
-        <li key={line}>{line}</li>
+      {shown.map((line, index) => (
+        <li key={`${index}:${line}`}>{line}</li>
       ))}
     </ul>
   )
@@ -168,8 +168,8 @@ export function Contract({ policy }: { policy: PolicyMeta }) {
       {policy.summary && <p>{policy.summary}</p>}
       {facts.length > 0 && (
         <div className="tags contract-facts">
-          {facts.map((fact) => (
-            <span key={fact} className="tag">
+          {facts.map((fact, index) => (
+            <span key={`${index}:${fact}`} className="tag">
               {fact}
             </span>
           ))}
