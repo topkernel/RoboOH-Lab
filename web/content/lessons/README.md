@@ -68,7 +68,7 @@ time: 讲授 10 分钟 · 上机 18 分钟
   | `"scene": "arm101_fold"` | 在视口里打开这个场景（id 见场景包 `RoboSim.json` 的 `scenes[].id`；两个场景包有同名场景时写 `场景包/场景`） |
   | `"policy": "balance"` | 换上这个策略（id 见场景的 `policies[].id`） |
   | `"instruction": "把这件 T 恤叠好"` | 运行这句指令，和在一句话指挥里输入它是同一回事 |
-  | `"panel": "command"`、`"flow"`、`"keys"` | 打开这个面板 |
+  | `"panel": "command"`、`"flow"`、`"scene"`、`"keys"` | 打开这个面板（「场景」面板讲的是视口里的场景：约定、终止条件、策略） |
   | `"internals": true` 或 `false` | 打开或收起「看内部」 |
   | `"reset": true` | 重置，开始新的一回合 |
   | `"play": true` 或 `false` | 运行或暂停 |

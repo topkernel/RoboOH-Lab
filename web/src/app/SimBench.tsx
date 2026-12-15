@@ -18,7 +18,7 @@ import { Branch, Book, Eye, File, FileUp, Keyboard, Maximize, Monitor, Next, Pan
 import type { Facts, Names, Step } from './lesson'
 import { LessonPane } from './LessonPane'
 import { keepProgress, keepReading, lessonTexts, readProgress, readReading, type Progress } from './lessons'
-import { presets } from './presets'
+import { presets, type Preset } from './presets'
 import { SimClient } from './simClient'
 
 const BENCHES: [Bench, string][] = [
@@ -126,6 +126,9 @@ export function SimBench() {
   const state = client.state
   const ended = client.lastEnd
   const scene = chosen?.scene ?? null
+  // The scene in the viewport, as of the latest drawing: for what runs after a wait.
+  const chosenRef = useRef<SceneRef | null>(chosen)
+  chosenRef.current = chosen
   const features = loaded?.features ?? []
   const plans = useMemo(() => presets.filter((plan) => scene && plan.scenes.includes(scene.id)), [scene])
   const currentId = chosen ? keyOf({ kind: 'scene', ref: chosen }) : null
@@ -133,7 +136,7 @@ export function SimBench() {
   const heldLabel = held ? (scene?.terminations[held] ?? held) : ''
   const running = state?.phase === 'running'
 
-  const open = (ref: SceneRef): void => {
+  const open = (ref: SceneRef, policyId?: string): void => {
     setChosen(ref)
     setDemo(false)
     setEntries([])
@@ -141,7 +144,7 @@ export function SimBench() {
     setOwn(null)
     picked.current = null
     setLog(null)
-    client.load({ build_id: ref.build.id, project_id: ref.scene.project_id, scene_id: ref.scene.id })
+    client.load({ build_id: ref.build.id, project_id: ref.scene.project_id, scene_id: ref.scene.id, ...(policyId === undefined ? {} : { policy_id: policyId }) })
   }
 
   // A bundle opened from a person's own files is in no list of scenes. The Sim Host sends the
@@ -218,10 +221,9 @@ export function SimBench() {
   }
 
   // `from` is the step of a lesson's experiment that asked for the plan: its record is kept for
-  // that step, where it is shown again.
-  const run = async (index: number, from: { lab: number; step: number } | null = null): Promise<void> => {
-    const plan = plans[index]
-    if (!plan) return
+  // that step, where it is shown again. The plan is given, not looked up among the scene's: a
+  // step may have opened its scene a moment before, and this page has not drawn it yet.
+  const run = async (plan: Preset, from: { lab: number; step: number } | null = null): Promise<void> => {
     setBusy(true)
     setLog(from)
     setRuns((count) => count + 1)
@@ -253,7 +255,8 @@ export function SimBench() {
 
   const submit = (text: string): void => {
     const index = planIndex(text)
-    if (index < 0) {
+    const plan = index < 0 ? undefined : plans[index]
+    if (!plan) {
       setAsked(text)
       setEntries([
         {
@@ -263,7 +266,7 @@ export function SimBench() {
       ])
       return
     }
-    void run(index)
+    void run(plan)
   }
 
   const internals = client.internalsOpen
@@ -370,7 +373,7 @@ export function SimBench() {
     running,
     held: held !== null,
     internals,
-    panels: [...(commandOpen ? (['command'] as const) : []), ...(dock === 'flow' || dock === 'keys' ? ([dock] as const) : [])],
+    panels: [...(commandOpen ? (['command'] as const) : []), ...(dock === 'flow' || dock === 'keys' ? ([dock] as const) : []), ...(dock === 'scene' && selection?.kind === 'scene' ? (['scene'] as const) : [])],
     steps: state?.episode_steps ?? 0,
     edits: loaded?.edits.length ?? 0,
     runs,
@@ -383,6 +386,8 @@ export function SimBench() {
   const cannot = (step: Step): string | null => {
     const doing = step.do
     if (!doing) return null
+    // The scenes are read from the site; until the list has come, nothing can be said of one.
+    if (builds === null && (doing.scene !== undefined || doing.policy !== undefined || doing.instruction !== undefined)) return 'Lab 的场景清单还在读取，稍等一下'
     if (doing.scene !== undefined && !sceneCalled(doing.scene)) return `Lab 里没有 id 为「${doing.scene}」的场景`
     // A policy, or an instruction, belongs to the scene the step opens where it opens one, and
     // to the scene in the viewport where it does not.
@@ -406,23 +411,38 @@ export function SimBench() {
   const perform = async (lab: number, index: number, step: Step): Promise<void> => {
     const doing = step.do
     if (!doing) return
+    // The scene the step is in: the one it opens, or else the one in the viewport — read as of
+    // this moment, not as of the click that started this function.
+    let ref = chosenRef.current
     if (doing.scene !== undefined) {
-      const ref = sceneCalled(doing.scene)
+      ref = sceneCalled(doing.scene)
       if (ref) {
-        open(ref)
+        open(ref, doing.policy)
         await client.settled({ build_id: ref.build.id, scene_id: ref.scene.id })
       }
+    } else if (doing.policy !== undefined && ref) {
+      client.load({ build_id: ref.build.id, project_id: ref.scene.project_id, scene_id: ref.scene.id, policy_id: doing.policy })
     }
-    if (doing.policy !== undefined) loadPolicy(doing.policy)
     if (doing.panel === 'command') showCommand()
+    else if (doing.panel === 'scene') showScenePanel(ref)
     else if (doing.panel) showDock(doing.panel)
     if (doing.internals !== undefined) showInternals(doing.internals)
     if (doing.reset) client.send({ type: 'reset' })
     if (doing.play !== undefined) client.send({ type: doing.play ? 'play' : 'pause' })
-    if (doing.instruction !== undefined) {
-      const plan = planIndex(doing.instruction)
-      if (plan >= 0) await run(plan, { lab, step: index })
+    if (doing.instruction !== undefined && ref) {
+      const plan = presets.find((own) => own.instruction === doing.instruction && own.scenes.includes(ref.scene.id))
+      if (plan) await run(plan, { lab, step: index })
     }
+  }
+
+  // The scene panel tells of the scene in the viewport — not of the lesson read beside it,
+  // though that is what the tree has selected while a lesson is read.
+  const showScenePanel = (ref: SceneRef | null): void => {
+    if (ref) {
+      setSelectionId(keyOf({ kind: 'scene', ref }))
+      setSelection({ kind: 'scene', ref })
+    }
+    showDock('scene')
   }
 
   const mark = (lab: number, index: number, isDone: boolean): void => {
@@ -656,7 +676,7 @@ export function SimBench() {
             entries={entries}
             busy={busy}
             plans={plans}
-            onRun={(index) => void run(index)}
+            onRun={(index) => plans[index] && void run(plans[index])}
             onSubmit={submit}
             onClear={() => {
               setEntries([])

@@ -17,9 +17,9 @@
 
 import { marked } from 'marked'
 
-export type Panel = 'command' | 'flow' | 'keys'
+export type Panel = 'command' | 'flow' | 'scene' | 'keys'
 
-export const PANEL_NAME: Record<Panel, string> = { command: '一句话指挥', flow: '链路', keys: '按键' }
+export const PANEL_NAME: Record<Panel, string> = { command: '一句话指挥', flow: '链路', scene: '场景', keys: '按键' }
 
 /** What a button does in the bench for one step. */
 export interface Do {
@@ -249,7 +249,7 @@ const SHAPE: Record<Kind, { takes: (value: unknown) => boolean; says: string }> 
   text: { takes: (value): value is string => typeof value === 'string' && value.trim() !== '', says: '一个字符串，用双引号括起来' },
   flag: { takes: (value): value is boolean => typeof value === 'boolean', says: 'true 或 false' },
   count: { takes: (value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0, says: '一个不小于 0 的数' },
-  panel: { takes: (value): value is Panel => typeof value === 'string' && value in PANEL_NAME, says: 'command、flow、keys 之一' },
+  panel: { takes: (value): value is Panel => typeof value === 'string' && value in PANEL_NAME, says: 'command、flow、scene、keys 之一' },
 }
 
 const DO: Record<keyof Do, Kind> = { scene: 'text', policy: 'text', panel: 'panel', internals: 'flag', reset: 'flag', play: 'flag', instruction: 'text' }
