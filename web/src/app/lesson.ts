@@ -60,6 +60,9 @@ export interface Expect {
   edits?: number
   /** An instruction was run since the step began. */
   asked?: boolean
+  /** The instruction this step ran was carried to its finish: the plan called `finish`, and the Sim
+   *  Host answered. What it claimed there is the plan's own word; the task's success is the scene's. */
+  finished?: boolean
   /** The keys were used in the viewport since the step began. */
   typed?: boolean
 }
@@ -128,8 +131,9 @@ export interface Facts {
   demo: boolean
   steps: number
   edits: number
-  /** How many instructions were run, episodes ended and keys used since the page opened. */
+  /** How many instructions were run, carried to their finish, episodes ended and keys used since the page opened. */
   runs: number
+  finishes: number
   ends: number
   typed: number
   /** How the episode that ended last was ended, by its termination's name; null since a load. */
@@ -156,6 +160,7 @@ export function unmet(expect: Expect, now: Facts, since: Facts): (keyof Expect)[
   if (expect.steps !== undefined && now.steps < expect.steps) out.push('steps')
   if (expect.edits !== undefined && now.edits < expect.edits) out.push('edits')
   if (expect.asked !== undefined && expect.asked !== now.runs > since.runs) out.push('asked')
+  if (expect.finished !== undefined && expect.finished !== now.finishes > since.finishes) out.push('finished')
   if (expect.typed !== undefined && expect.typed !== now.typed > since.typed) out.push('typed')
   return out
 }
@@ -205,6 +210,7 @@ export function observed(expect: Expect, now: Facts, names: Names): string[] {
   if (expect.steps !== undefined) out.push(`已走 ${now.steps} 步`)
   if (expect.edits !== undefined) out.push(`描述文件改了 ${now.edits} 处`)
   if (expect.asked) out.push('指令运行过了')
+  if (expect.finished) out.push('指令跑完了')
   if (expect.typed) out.push('键盘用过了')
   return out
 }
@@ -249,6 +255,9 @@ export function waiting(expect: Expect, lacks: (keyof Expect)[], names: Names): 
       case 'typed':
         out.push(want ? '在画面里用一次键盘' : '先不用键盘')
         break
+      case 'finished':
+        out.push(want ? '等这一步运行的指令跑完' : '不等指令跑完')
+        break
     }
   }
   return out
@@ -277,6 +286,7 @@ const EXPECT: Record<keyof Expect, Kind> = {
   steps: 'count',
   edits: 'count',
   asked: 'flag',
+  finished: 'flag',
   typed: 'flag',
 }
 const PAPER: Record<keyof Paper, Kind> = { what: 'text', title: 'text', who: 'text', when: 'text', arxiv: 'text', link: 'text', says: 'text' }

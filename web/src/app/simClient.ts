@@ -35,6 +35,9 @@ export class SimClient {
    *  a lesson's experiment asks of a step is asked of these, not of what the page did. */
   typings = 0
   ends = 0
+  /** How many instructions were carried to their finish since the page opened: the plan called
+   *  `finish`, and the Sim Host answered. Whether the task succeeded stays the scene's to say. */
+  finishes = 0
   /** How many times the Sim Host has said a scene is loaded since the page opened. */
   loads = 0
   /** Whether the Sim Host's panel over the viewport is open, by whichever hand it was opened. */
@@ -218,6 +221,7 @@ export class SimClient {
       }, (timeout_s + 5) * 1000)
       this.pending.set(call_id, (result) => {
         window.clearTimeout(timer)
+        if (name === 'finish' && result.call_ok) this.finishes += 1
         resolve(result)
       })
       this.send({ type: 'tool_call', call_id, session_id: 'bench', name, arguments: args, timeout_s })

@@ -100,42 +100,77 @@ const fold: Preset = {
   },
 }
 
+/** The pinch point over a point of the table: `rise` above a grasp of what lies there, tilted `pitch`. */
+const overAt = (px: number, py: number, rise: number, pitch: number): number[] =>
+  at(px, py, TABLE + 0.022 + rise, pitch, Math.atan2(py, px) / RAD)
+
+/** The one arm of the pick scene moved to a pose; its gripper too where one is given. */
+const armMove = (call: PlannerContext['call'], pose: number[], gripper?: number) =>
+  call('move', { targets: [{ arm: 'arm', pose, ...(gripper === undefined ? {} : { gripper }) }], max_steps: 10 })
+
+/** Where the cube lies, as the scene shows it. */
+async function cubeAt(call: PlannerContext['call']): Promise<[number, number]> {
+  const cube = objects(await call('hold', { steps: 1 })).cube
+  if (!cube) throw new Error('这个场景里没有方块')
+  return [cube[0] ?? 0, cube[1] ?? 0]
+}
+
+/** From the home pose down onto the cube, and the jaws shut on it. */
+async function takeCube(call: PlannerContext['call'], say: (text: string) => void, x: number, y: number): Promise<void> {
+  say('回到初始姿态')
+  await armMove(call, at(HOME[0], HOME[1], HOME[2], HOME_PITCH, 0))
+  say('张开夹爪，移到方块上方')
+  await armMove(call, overAt(x, y, 0.1 - 0.022, HOME_PITCH), 0.9)
+  say('下到方块上')
+  for (const [rise, pitch] of SWOOP.slice().reverse()) await armMove(call, overAt(x, y, rise, pitch))
+  say('合上夹爪')
+  await armMove(call, overAt(x, y, 0, 90), 0)
+}
+
 const pick: Preset = {
   instruction: '把方块放进目标区',
   scenes: ['arm101_pick'],
   summary: '张开夹爪，下到方块上夹住，抬起来，送到绿色目标区放下',
   async run({ call, say }) {
     say('先看一眼：方块在哪儿')
-    const cube = objects(await call('hold', { steps: 1 })).cube
-    if (!cube) throw new Error('这个场景里没有方块')
-    const [x, y] = [cube[0] ?? 0, cube[1] ?? 0]
-    const move = (pose: number[], gripper?: number) =>
-      call('move', {
-        targets: [{ arm: 'arm', pose, ...(gripper === undefined ? {} : { gripper }) }],
-        max_steps: 10,
-      })
-    const over = (px: number, py: number, rise: number, pitch: number) =>
-      at(px, py, TABLE + 0.022 + rise, pitch, Math.atan2(py, px) / RAD)
-    say('回到初始姿态')
-    await move(at(HOME[0], HOME[1], HOME[2], HOME_PITCH, 0))
-    say('张开夹爪，移到方块上方')
-    await move(over(x, y, 0.1 - 0.022, HOME_PITCH), 0.9)
-    say('下到方块上')
-    for (const [rise, pitch] of SWOOP.slice().reverse()) await move(over(x, y, rise, pitch))
-    say('合上夹爪')
-    await move(over(x, y, 0, 90), 0)
+    const [x, y] = await cubeAt(call)
+    await takeCube(call, say, x, y)
     say('抬起来')
-    for (const [rise, pitch] of SWOOP) await move(over(x, y, rise, pitch), 0)
+    for (const [rise, pitch] of SWOOP) await armMove(call, overAt(x, y, rise, pitch), 0)
     say('送到目标区上方')
-    await move(over(CUBE_GOAL[0], CUBE_GOAL[1], 0.1 - 0.022, HOME_PITCH), 0)
+    await armMove(call, overAt(CUBE_GOAL[0], CUBE_GOAL[1], 0.1 - 0.022, HOME_PITCH), 0)
     say('放下')
-    for (const [rise, pitch] of SWOOP.slice().reverse()) await move(over(CUBE_GOAL[0], CUBE_GOAL[1], rise, pitch), 0)
+    for (const [rise, pitch] of SWOOP.slice().reverse()) await armMove(call, overAt(CUBE_GOAL[0], CUBE_GOAL[1], rise, pitch), 0)
     say('松开夹爪')
-    const last = await move(over(CUBE_GOAL[0], CUBE_GOAL[1], 0, 90), 0.9)
+    const last = await armMove(call, overAt(CUBE_GOAL[0], CUBE_GOAL[1], 0, 90), 0.9)
     const done = endedBy(last) === 'placed'
     await call('finish', {
       status: done ? 'success' : 'failure',
       summary: done ? '方块落在目标区里，夹爪已松开' : '方块没有放进目标区',
+    })
+  },
+}
+
+/** How far over the table top a cube counts as lifted: well clear of it, not a jitter. */
+const LIFTED = 0.06
+
+const lift: Preset = {
+  instruction: '把方块举起来',
+  scenes: ['arm101_pick'],
+  summary: '张开夹爪，下到方块上夹住，举到半空停住——不送去目标区',
+  async run({ call, say }) {
+    say('先看一眼：方块在哪儿')
+    const [x, y] = await cubeAt(call)
+    await takeCube(call, say, x, y)
+    say('举到半空')
+    for (const [rise, pitch] of SWOOP) await armMove(call, overAt(x, y, rise, pitch), 0)
+    say('举着不动，走一秒')
+    const held = await call('hold', { steps: 5 })
+    const cube = objects(held).cube
+    const up = cube !== undefined && (cube[2] ?? -Infinity) > TABLE + LIFTED
+    await call('finish', {
+      status: up ? 'success' : 'failure',
+      summary: up ? '方块离开了桌面，举在半空' : '方块没有离开桌面',
     })
   },
 }
@@ -156,4 +191,4 @@ const balance: Preset = {
 }
 
 /** The plans there are, for the bench to match an instruction against. */
-export const presets: Preset[] = [balance, pick, fold]
+export const presets: Preset[] = [balance, pick, lift, fold]

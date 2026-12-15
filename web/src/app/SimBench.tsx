@@ -387,6 +387,7 @@ export function SimBench() {
     steps: state?.episode_steps ?? 0,
     edits: loaded?.edits.length ?? 0,
     runs,
+    finishes: client.finishes,
     ends: client.ends,
     typed: client.typings,
     ended: client.lastEnd?.terminated_by ?? null,
