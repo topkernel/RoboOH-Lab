@@ -207,12 +207,14 @@ interface DetailProps {
   isShown: boolean
   /** The person's own model running in that scene, when the selection is of it and one is. */
   own: OwnPolicy | null
+  /** The description files that scene runs on that a person changed, when the selection is of it; null else. */
+  edits: string[] | null
   onOpen(selection: TreeSelection): void
   onSelectLesson(lesson: Lesson | undefined): void
   onClose(): void
 }
 
-export function DetailPanel({ selection, isShown, own, onOpen, onSelectLesson, onClose }: DetailProps) {
+export function DetailPanel({ selection, isShown, own, edits, onOpen, onSelectLesson, onClose }: DetailProps) {
   const sceneRef = selection?.kind === 'scene' ? selection.ref : null
   const scene = sceneRef?.scene ?? null
   const lesson = selection?.kind === 'lesson' ? selection.lesson : null
@@ -266,6 +268,20 @@ export function DetailPanel({ selection, isShown, own, onOpen, onSelectLesson, o
             <p className="muted small">
               视口里现在跑的是你自己的模型「{own.name}」，放在场景自带策略的位置上。下面写的是那些自带的策略，现在跑的不是它们。
             </p>
+          )}
+          {edits && edits.length > 0 && (
+            <Section title="描述文件改过了">
+              <p>视口里的场景在按你改过的描述文件运行：</p>
+              <ul className="plain">
+                {edits.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+              <p className="muted small">
+                这个面板里的说明读的是发布时的文件，和视口里正在跑的可能对不上。要接着改，或者改回去：打开「看内部」（视口里按
+                I），进「场景文件」。
+              </p>
+            </Section>
           )}
           {scene.policies.filter(hasContract).map((policy) => (
             <Section key={policy.id} title={`策略 · ${policy.name}`}>

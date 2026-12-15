@@ -252,6 +252,13 @@ kbd {
   white-space: nowrap;
 }
 
+.tag.is-edited {
+  border-color: var(--held);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-weight: 600;
+}
+
 button.tag.is-link {
   border-color: transparent;
   background: var(--accent-soft);

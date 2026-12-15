@@ -290,6 +290,14 @@ export function SimBench() {
         <div className="topbar-title">
           <i className={`dot ${held ? 'is-held' : running ? 'is-on' : 'is-off'}`} aria-hidden="true" />
           {scene?.name ?? '未加载场景'}
+          {!!loaded?.edits.length && (
+            <span
+              className="tag is-edited"
+              title="视口里的场景在按你改过的描述文件运行。要改回去：打开「看内部」，进「场景文件」。"
+            >
+              描述文件已改 {loaded.edits.length} 处
+            </span>
+          )}
         </div>
         <div className="topbar-actions">
           <button
@@ -509,6 +517,7 @@ export function SimBench() {
             selection={selection}
             isShown={selection?.kind === 'scene' && keyOf(selection) === currentId}
             own={selection?.kind === 'scene' && keyOf(selection) === currentId ? (loaded?.policy_file ?? null) : null}
+            edits={selection?.kind === 'scene' && keyOf(selection) === currentId ? (loaded?.edits ?? null) : null}
             onOpen={select}
             onSelectLesson={(lesson) => lesson && select({ kind: 'lesson', lesson })}
             onClose={() => setDock(null)}
