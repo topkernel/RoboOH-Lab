@@ -87,6 +87,15 @@ export const File = () => (
   </Icon>
 )
 
+/** A file with an arrow going up into it: a model of one's own, brought in. */
+export const FileUp = () => (
+  <Icon size={16}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5" />
+    <path d="M12 17v-6M9.5 13.5 12 11l2.5 2.5" />
+  </Icon>
+)
+
 export const Keyboard = () => (
   <Icon size={20}>
     <rect x="2.5" y="6" width="19" height="12" rx="2" />

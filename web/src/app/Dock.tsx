@@ -5,7 +5,7 @@
  */
 
 import type { ReactNode } from 'react'
-import type { EpisodeEnd, LoadedInfo, SimState } from '../shared/protocol'
+import type { EpisodeEnd, LoadedInfo, OwnPolicy, SimState } from '../shared/protocol'
 import type { SceneMeta } from '../shared/scene'
 import { Contract, hasContract, physicsOf } from './Contract'
 import { LESSONS, paradigmName, type Lesson, type Standing, type TreeSelection } from './course'
@@ -71,8 +71,10 @@ const step = (name: string, value: string, detail: string) => (
 
 export function FlowPanel({ scene, loaded, state, ended, onInternals, onClose }: FlowProps) {
   const driven = loaded?.policy_role === 'policy'
-  // What the Lab calls the policy that is loaded; the bundle's own name for it otherwise.
-  const policy = scene?.policies.find((candidate) => candidate.id === loaded?.policy_id)?.name
+  // What the Lab calls the policy that is loaded; a person's own model as it was picked.
+  const policy = loaded?.policy_file
+    ? `本地 · ${loaded.policy_file.name}`
+    : (scene?.policies.find((candidate) => candidate.id === loaded?.policy_id)?.name ?? null)
   // How far physics moves in a control step, when the scene's build said: four 0.005 s steps here.
   const physics = loaded ? physicsOf(loaded.contract) : null
   const stepping = physics
@@ -97,6 +99,8 @@ export function FlowPanel({ scene, loaded, state, ended, onInternals, onClose }:
         </li>
       </ol>
       <p className="flow-back muted small">↺ 再判定终止条件：都不成立就回到「观测」。</p>
+
+      {loaded?.policy_file && <OwnModel file={loaded.policy_file} />}
 
       <Section title="终止条件">
         {scene && Object.keys(scene.terminations).length > 0 ? (
@@ -161,16 +165,54 @@ export function FlowPanel({ scene, loaded, state, ended, onInternals, onClose }:
 
 const STANDING: Record<Standing, string> = { done: '已经能做。', partly: '能做一部分。', not_begun: '还没开始。' }
 
+/** A person's own model in the policy slot, as the Sim Host read it off the file. */
+function OwnModel({ file }: { file: OwnPolicy }) {
+  return (
+    <Section title="跑的是你自己的模型">
+      <dl className="readouts">
+        <div>
+          <dt>文件</dt>
+          <dd className="is-text">{file.name}</dd>
+        </div>
+        <div>
+          <dt>大小</dt>
+          <dd>{Math.round(file.size / 1024)}</dd>
+          <small>KB</small>
+        </div>
+        <div>
+          <dt>换下了</dt>
+          <dd className="is-text">{file.replaces ?? '—'}</dd>
+        </div>
+      </dl>
+      <p className="small">这个文件声明的是：</p>
+      <ul className="plain">
+        {file.signature.inputs.map((line, index) => (
+          <li key={`${index}:${line}`}>输入 {line}</li>
+        ))}
+        {file.signature.outputs.map((line, index) => (
+          <li key={`${index}:${line}`}>输出 {line}</li>
+        ))}
+      </ul>
+      {file.open && <p className="muted small">它有一维没有写死，所以那一维到底多长，要等它跑起来才知道。</p>}
+      <p className="muted small">
+        换掉的只是网络本身：观测怎么组成、动作怎么变成力、回合多长，都是场景包里这个策略位自带的。文件只留在这个页面的内存里，没有上传。
+      </p>
+    </Section>
+  )
+}
+
 interface DetailProps {
   selection: TreeSelection | null
   /** Whether the scene the selection names is the one in the viewport. */
   isShown: boolean
+  /** The person's own model running in that scene, when the selection is of it and one is. */
+  own: OwnPolicy | null
   onOpen(selection: TreeSelection): void
   onSelectLesson(lesson: Lesson | undefined): void
   onClose(): void
 }
 
-export function DetailPanel({ selection, isShown, onOpen, onSelectLesson, onClose }: DetailProps) {
+export function DetailPanel({ selection, isShown, own, onOpen, onSelectLesson, onClose }: DetailProps) {
   const sceneRef = selection?.kind === 'scene' ? selection.ref : null
   const scene = sceneRef?.scene ?? null
   const lesson = selection?.kind === 'lesson' ? selection.lesson : null
@@ -220,6 +262,11 @@ export function DetailPanel({ selection, isShown, onOpen, onSelectLesson, onClos
               ))}
             </ul>
           </Section>
+          {own && (
+            <p className="muted small">
+              视口里现在跑的是你自己的模型「{own.name}」，放在场景自带策略的位置上。下面写的是那些自带的策略，现在跑的不是它们。
+            </p>
+          )}
           {scene.policies.filter(hasContract).map((policy) => (
             <Section key={policy.id} title={`策略 · ${policy.name}`}>
               <Contract policy={policy} />

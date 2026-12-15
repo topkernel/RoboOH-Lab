@@ -7,7 +7,7 @@
  * what a React component subscribes to.
  */
 
-import type { EpisodeEnd, FromHost, LoadedInfo, SimState, ToHost } from '../shared/protocol'
+import type { EpisodeEnd, FromHost, LoadedInfo, PolicyFile, SimState, ToHost } from '../shared/protocol'
 
 export type ToolResult = Extract<FromHost, { type: 'tool_result' }>
 
@@ -112,9 +112,23 @@ export class SimClient {
     this.frame.contentWindow?.postMessage(message, location.origin)
   }
 
-  load(scene: { build_id: string; project_id: string; scene_id: string; policy_id?: string | null }): void {
+  /**
+   * Loads a scene. With `file`, a person's own model runs in the scene's policy slot in place
+   * of the policy asked for; the Sim Host says so if it does not belong there.
+   */
+  load(
+    scene: { build_id: string; project_id: string; scene_id: string; policy_id?: string | null },
+    file?: PolicyFile,
+  ): void {
     const policy = scene.policy_id === undefined ? {} : { policy_id: scene.policy_id }
-    this.send({ type: 'load', build_id: scene.build_id, project_id: scene.project_id, scene_id: scene.scene_id, ...policy })
+    this.send({
+      type: 'load',
+      build_id: scene.build_id,
+      project_id: scene.project_id,
+      scene_id: scene.scene_id,
+      ...policy,
+      ...(file ? { policy_file: file } : {}),
+    })
   }
 
   /** Runs one of an agent's tools, and answers with what the Sim Host said of it. */

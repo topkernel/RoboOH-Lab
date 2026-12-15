@@ -8,12 +8,13 @@
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import type { PolicyFile } from '../shared/protocol'
 import { fetchBuilds, type BuildMeta } from './catalog'
 import { CommandPanel, describeResult, type Entry } from './CommandPanel'
 import { CourseTree } from './CourseTree'
 import { keyOf, type Bench, type SceneRef, type TreeSelection } from './course'
 import { DetailPanel, FlowPanel, KeysPanel, type DockTab } from './Dock'
-import { Branch, Eye, File, Keyboard, Maximize, Monitor, Next, PanelLeft, Pause, Play, Push, Reset, Sparkles } from './icons'
+import { Branch, Eye, File, FileUp, Keyboard, Maximize, Monitor, Next, PanelLeft, Pause, Play, Push, Reset, Sparkles } from './icons'
 import { presets } from './presets'
 import { SimClient } from './simClient'
 
@@ -26,6 +27,9 @@ const BENCHES: [Bench, string][] = [
 ]
 
 type RailTab = DockTab | 'internals' | 'viewport'
+
+/** What the policy menu lists a person's own model as: it is not a policy the scene came with. */
+const OWN = '__own__'
 
 const RAIL: { tab: RailTab; label: string; title: string; icon: () => ReactNode }[] = [
   { tab: 'viewport', label: '仿真', title: '只看画面：收起两侧的面板', icon: Monitor },
@@ -63,6 +67,11 @@ export function SimBench() {
   const [dock, setDock] = useState<DockTab | null>(null)
   const [selectionId, setSelectionId] = useState<string | null>(null)
   const [selection, setSelection] = useState<TreeSelection | null>(null)
+  // A person's own model once it has run in the scene shown, kept so that it can be chosen
+  // again after another policy was; and the file just picked, until the Sim Host has said.
+  const [own, setOwn] = useState<{ slot: string | null; file: PolicyFile } | null>(null)
+  const picked = useRef<PolicyFile | null>(null)
+  const ownInput = useRef<HTMLInputElement>(null)
   const stage = useRef<HTMLElement>(null)
 
   useEffect(() => {
@@ -106,8 +115,24 @@ export function SimBench() {
     setDemo(false)
     setEntries([])
     setAsked(null)
+    setOwn(null)
+    picked.current = null
     client.load({ build_id: ref.build.id, project_id: ref.scene.project_id, scene_id: ref.scene.id })
   }
+
+  // The file just picked is the Sim Host's to judge: kept once it is running, forgotten when
+  // it is refused.
+  useEffect(() => {
+    const file = loaded?.policy_file
+    const waiting = picked.current
+    if (file && waiting && waiting.name === file.name && waiting.bytes.byteLength === file.size) {
+      setOwn({ slot: loaded.policy_id, file: waiting })
+      picked.current = null
+    }
+  }, [loaded])
+  useEffect(() => {
+    if (client.error) picked.current = null
+  }, [client.error])
 
   // The first scene is asked for once the Sim Host says it is ready — once, whatever StrictMode
   // does with effects in development.
@@ -219,6 +244,19 @@ export function SimBench() {
   }
 
   const policy = scene?.policies ?? []
+  const ownName = own?.file.name ?? loaded?.policy_file?.name ?? null
+  const loadPolicy = (policyId: string | null, file?: PolicyFile): void => {
+    if (!chosen) return
+    // With a file and no policy selected, the scene's own choice of slot is the one taken.
+    const id = file && policyId === null ? undefined : policyId
+    client.load({ build_id: chosen.build.id, project_id: chosen.scene.project_id, scene_id: chosen.scene.id, policy_id: id }, file)
+  }
+  // Into the slot of the policy now selected.
+  const pickOwn = async (file: File): Promise<void> => {
+    const next: PolicyFile = { name: file.name, bytes: await file.arrayBuffer() }
+    picked.current = next
+    loadPolicy(loaded?.policy_id ?? null, next)
+  }
   const push = features.includes('push') ? (scene?.push?.label ?? '推一下') : null
   const standing = state ? (held ? '停在最后一帧' : running ? '运行中' : '已暂停') : '还没有加载场景'
   const columns = {
@@ -300,26 +338,50 @@ export function SimBench() {
           <button type="button" className={`btn-toggle${internals ? ' is-on' : ''}`} aria-pressed={internals} onClick={toggleInternals}>
             看内部
           </button>
-          {policy.length > 1 && (
+          {policy.length > 0 && (
+            <>
+              <input
+                ref={ownInput}
+                type="file"
+                accept=".onnx"
+                hidden
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  // Cleared, so that picking the same file again asks again.
+                  event.target.value = ''
+                  if (file) void pickOwn(file)
+                }}
+              />
+              <button
+                type="button"
+                className={`btn-icon${loaded?.policy_file ? ' is-on' : ''}`}
+                title="载入本地 ONNX：选一个自己训练出来的模型，放到这个场景的策略位上跑。输入是观测向量，输出是动作，维数要对得上；文件只留在这个页面里。"
+                aria-label="载入本地 ONNX"
+                aria-pressed={loaded?.policy_file ? true : undefined}
+                disabled={!loaded}
+                onClick={() => ownInput.current?.click()}
+              >
+                <FileUp />
+              </button>
+            </>
+          )}
+          {(policy.length > 1 || ownName) && (
             <label className="topbar-select">
               策略
               <select
-                value={loaded?.policy_id ?? ''}
-                onChange={(event) =>
-                  chosen &&
-                  client.load({
-                    build_id: chosen.build.id,
-                    project_id: chosen.scene.project_id,
-                    scene_id: chosen.scene.id,
-                    policy_id: event.target.value,
-                  })
-                }
+                value={loaded?.policy_file ? OWN : (loaded?.policy_id ?? '')}
+                onChange={(event) => {
+                  if (event.target.value === OWN) {
+                    if (own) loadPolicy(own.slot, own.file)
+                  } else loadPolicy(event.target.value)
+                }}
               >
                 {policy.map((option) => (
                   <option key={option.id} value={option.id}>
                     {option.name}
                   </option>
                 ))}
+                {ownName && <option value={OWN}>本地 · {ownName}</option>}
               </select>
             </label>
           )}
@@ -446,6 +508,7 @@ export function SimBench() {
           <DetailPanel
             selection={selection}
             isShown={selection?.kind === 'scene' && keyOf(selection) === currentId}
+            own={selection?.kind === 'scene' && keyOf(selection) === currentId ? (loaded?.policy_file ?? null) : null}
             onOpen={select}
             onSelectLesson={(lesson) => lesson && select({ kind: 'lesson', lesson })}
             onClose={() => setDock(null)}

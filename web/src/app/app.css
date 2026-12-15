@@ -170,7 +170,8 @@ p {
   padding: 0 10px;
 }
 
-.btn-toggle.is-on {
+.btn-toggle.is-on,
+.btn-icon.is-on {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
@@ -384,7 +385,7 @@ button.tag.is-link:hover {
 }
 
 .topbar-select select {
-  max-width: 132px;
+  max-width: 220px;
   height: 28px;
   padding: 0 6px;
   border: 1px solid var(--border-strong);
