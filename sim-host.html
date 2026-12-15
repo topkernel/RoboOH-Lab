@@ -44,6 +44,9 @@
       .RoboSim-sim-status.is-failed .RoboSim-sim-status-text::before {
         content: "⚠ ";
       }
+      .RoboSim-sim-status.is-notice {
+        border-color: rgba(245, 158, 11, 0.6);
+      }
       .RoboSim-sim-retry {
         margin-left: 12px;
         padding: 4px 14px;
@@ -60,8 +63,10 @@
       }
 
       /* "看内部": a drawer over the right of the viewport, dark like it, since it is part of it.
-         Numbers are set in a monospace face and tabular, so that they change in place. */
-      .RoboSim-internals-toggle {
+         Numbers are set in a monospace face and tabular, so that they change in place.
+         "载入 ONNX" sits beside its button, and is of the same kind. */
+      .RoboSim-internals-toggle,
+      .RoboSim-own-policy {
         position: absolute;
         left: 12px;
         top: 12px;
@@ -73,12 +78,17 @@
         font: 13px/1.2 system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
         cursor: pointer;
       }
+      .RoboSim-own-policy {
+        left: 96px;
+      }
       .RoboSim-internals-toggle:hover,
-      .RoboSim-internals-toggle.is-open {
+      .RoboSim-internals-toggle.is-open,
+      .RoboSim-own-policy:hover {
         border-color: #7ea2ff;
       }
       .RoboSim-internals-toggle:focus-visible,
-      .RoboSim-internals-close:focus-visible {
+      .RoboSim-internals-close:focus-visible,
+      .RoboSim-own-policy:focus-visible {
         outline: 2px solid #7ea2ff;
         outline-offset: 2px;
       }
@@ -295,7 +305,7 @@
         white-space: pre;
       }
     </style>
-    <script type="module" crossorigin src="./assets/sim-host-BPCniWcz.js"></script>
+    <script type="module" crossorigin src="./assets/sim-host-Mltc4oAh.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/scripts-oUMxJb5o.js">
   </head>
   <body>
