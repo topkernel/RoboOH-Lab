@@ -13,8 +13,9 @@
     "vendor": "node scripts/vendor-mjswan.mjs",
     "sim:builtins": "node scripts/builtins.mjs",
     "dev": "node scripts/vendor-mjswan.mjs && vite",
-    "build": "node scripts/vendor-mjswan.mjs && tsc -b && vite build",
+    "build": "node scripts/vendor-mjswan.mjs && tsc -b && vite build --base ./",
     "preview": "vite preview",
+    "deploy:pages": "node scripts/deploy-pages.mjs",
     "typecheck": "tsc -b"
   },
   "dependencies": {

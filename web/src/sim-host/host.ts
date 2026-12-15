@@ -569,7 +569,9 @@ export class SimHost {
   private async loadScene(message: LoadRequest): Promise<void> {
     // Whatever an agent had asked of the old scene is not carried into the new one.
     this.tools.abort()
-    const baseUrl = `${(message.base_path ?? `/sim/${message.build_id}/`).replace(/\/+$/, '')}/`
+    // The site's own copy of the bundle — `sim/<build_id>/` under whatever path the app itself is
+    // at — unless the message says it is served from somewhere else.
+    const baseUrl = `${(message.base_path ?? `${import.meta.env.BASE_URL}sim/${message.build_id}/`).replace(/\/+$/, '')}/`
     // Seeded before the load, because the first episode starts inside it.
     random.seed(message.seed ?? Number.NaN)
 

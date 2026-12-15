@@ -164,7 +164,7 @@ export type ToHost =
     scene_id: string | null
     /** A policy id. Left out: the scene's own default policy. Null: the scene without one, physics only. */
     policy_id?: string | null
-    /** Base path the bundle is served under; default `/sim/<build_id>/`. */
+    /** Base path the bundle is served under; left out, the site's own `sim/<build_id>/` under the app's. */
     base_path?: string
     /** Seeds the scene's reset randomisation, so a run can be repeated. */
     seed?: number

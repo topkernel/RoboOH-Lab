@@ -8,6 +8,10 @@ import react from '@vitejs/plugin-react'
 // routes so the app talks to 127.0.0.1:8000 as if it were same-origin. The built-in scene
 // bundles are the exception: `pnpm sim:builtins` writes them into public/sim, and from there
 // they are served as static files, so the viewport also runs with no backend at all.
+//
+// No base is set: in development the site is at the root. The production build (`build` in
+// package.json) passes `--base ./`, so that everything in dist/ is addressed relative to the page
+// and the site opens under whatever path a host puts it at.
 export default defineConfig({
   plugins: [react()],
   build: {

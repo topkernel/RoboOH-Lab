@@ -30,7 +30,7 @@
 | 强化学习的训练（处理器） | 后端已有，页面未开始 | 作业系统认得 mjrl-lab：没有 NVIDIA 显卡也能训练强化学习。提交、实时指标、检查点、中途取消，在本机真实的 conda 环境里跑通过，也能从 HTTP 接口提交（见「启动后端」）。训练台的页面未做 |
 | 强化学习的回放：跳跳（Jumper） | 已有 | 把 `jumper.tripod` 这个任务和一个真训练过的策略构建成场景包，在浏览器里按训练时的执行器规律、物理步长和回合长度回放。面板如实写着这个策略练到了哪一步：站得稳，还跟不上速度指令 |
 | 强化学习的回放：MicroDuck | 未开始 | 树里如实标着「待做」；要从上游取资产与任务 |
-| 部署到 GitHub Pages | 未开始 | 目前只能本机运行 |
+| 部署成静态网页（如 GitHub Pages） | 已有 | 仿真台不需要后端，`web` 的构建就是一个完整的静态站点（页面、场景包、仿真引擎都在里面），而且全是相对路径。`pnpm deploy:pages` 把它作为一次提交推到指定的分支（默认 `RoboSim`）；在仓库的 Pages 设置里选这个分支就能远程打开。GitHub Pages 上发布后的样子还没有实测 |
 
 ---
 
@@ -131,6 +131,20 @@ pnpm dev               # http://127.0.0.1:5173
 ```bash
 RoboSim_PYTHON="uv run --project server python" pnpm sim:builtins
 ```
+
+### 部署成静态网页
+
+`pnpm build` 的产物（`web/dist`）就是一个完整的静态站点，不需要后端；里面全是相对路径，放在哪个域名、哪个子路径下都能打开。要把仿真台发布出去，把它推到仓库里专门放网页的分支上：
+
+```bash
+cd web
+pnpm sim:builtins        # 先把场景包带进去（见上）
+pnpm deploy:pages        # 构建，并作为一次提交推到 origin 的 RoboSim 分支
+```
+
+分支和远端都是参数，没有写死：`pnpm deploy:pages -- --branch 别的分支 --remote 别的远端`，或者环境变量 `RoboSim_PAGES_BRANCH`、`RoboSim_PAGES_REMOTE`。`-- --dry-run` 只构建、只报告、不推送。那个分支上只有构建产物，每次部署是一次提交，工作树不受影响。
+
+在 GitHub 仓库的 Settings → Pages 里选「Deploy from a branch」、这个分支、目录 `(root)`，页面就在 `https://<用户名>.github.io/<仓库名>/`。
 
 ### 仿真台
 
