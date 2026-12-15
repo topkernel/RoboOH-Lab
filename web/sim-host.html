@@ -286,6 +286,114 @@
         padding-left: 18px;
         color: #d3d9e3;
       }
+      /* The scene's files in boxes of their own, and what is done with the changes. The
+         drawer stays as wide as it is: a box scrolls sideways rather than wrap a line of XML. */
+      .RoboSim-internals-note.is-lead {
+        margin: 10px 0 0;
+        color: #c9d1de;
+        font-size: 12.5px;
+      }
+      .RoboSim-internals-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 10px 0 0;
+      }
+      .RoboSim-internals-button {
+        padding: 4px 12px;
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.06);
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      .RoboSim-internals-button.is-primary {
+        border-color: #7ea2ff;
+        background: rgba(126, 162, 255, 0.18);
+      }
+      .RoboSim-internals-button.is-small {
+        padding: 1px 10px;
+        font-size: 12px;
+      }
+      .RoboSim-internals-button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .RoboSim-internals-button:focus-visible {
+        outline: 2px solid #7ea2ff;
+        outline-offset: 2px;
+      }
+      .RoboSim-internals-outcome {
+        margin: 8px 0 0;
+        padding: 6px 10px;
+        border-radius: 6px;
+        background: rgba(110, 231, 183, 0.1);
+      }
+      .RoboSim-internals-outcome.is-failed {
+        background: rgba(248, 113, 113, 0.12);
+        color: #fca5a5;
+      }
+      .RoboSim-internals-outcome[hidden] {
+        display: none;
+      }
+      .RoboSim-internals-editfile {
+        margin: 12px 0 0;
+      }
+      .RoboSim-internals-filehead {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin: 0;
+      }
+      .RoboSim-internals-filehead strong {
+        color: #e6e9ef;
+      }
+      .RoboSim-internals-filehead .RoboSim-internals-button {
+        margin-left: auto;
+      }
+      .RoboSim-internals-badge {
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+      }
+      .RoboSim-internals-badge.is-edited {
+        background: rgba(245, 158, 11, 0.22);
+        color: #fcd34d;
+      }
+      .RoboSim-internals-badge.is-unsaved {
+        background: rgba(126, 162, 255, 0.22);
+        color: #b4c7ff;
+      }
+      .RoboSim-internals-badge[hidden] {
+        display: none;
+      }
+      .RoboSim-internals-edit {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        height: 280px;
+        margin-top: 6px;
+        padding: 8px 10px;
+        overflow: auto;
+        resize: vertical;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.05);
+        color: #d3d9e3;
+        font: 11.5px/1.5 ui-monospace, Menlo, Consolas, monospace;
+        white-space: pre;
+      }
+      .RoboSim-internals-edit:focus-visible {
+        outline: 2px solid #7ea2ff;
+        outline-offset: 1px;
+      }
+      .RoboSim-internals-plain {
+        margin: 10px 0 0;
+        color: #a7b0bf;
+        font-size: 12.5px;
+      }
       .RoboSim-internals-file {
         margin: 6px 0;
       }

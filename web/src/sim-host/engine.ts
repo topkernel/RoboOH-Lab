@@ -22,6 +22,11 @@ export function loadManifestReader(): Promise<ManifestModule> {
 }
 
 export async function fetchJson(url: string, what: string): Promise<unknown> {
+  return JSON.parse(await fetchText(url, what))
+}
+
+/** A document as text: a file a person may change is shown, and changed, as text. */
+export async function fetchText(url: string, what: string): Promise<string> {
   let response: Response
   try {
     response = await fetch(url, { cache: 'no-cache' })
@@ -29,5 +34,5 @@ export async function fetchJson(url: string, what: string): Promise<unknown> {
     throw new Error(`${what}请求不到（${(error as Error).message}）`)
   }
   if (!response.ok) throw new Error(`${what}读取失败（HTTP ${response.status}）`)
-  return response.json()
+  return response.text()
 }

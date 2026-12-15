@@ -65,6 +65,37 @@ export interface OwnPolicy {
   open: boolean
 }
 
+/** Where a description file of a scene bundle lives. */
+export type FileWhere =
+  | { kind: 'manifest' }
+  | { kind: 'meta' }
+  | {
+      kind: 'archive'
+      /** The archive's path in the bundle: `robosim/cartpole/scene.mjz`. */
+      archive: string
+      /** The file's name inside the archive: `scene.xml`. */
+      entry: string
+    }
+
+/**
+ * A scene bundle's description files as a person changed them: whole files, as text. Only
+ * what was changed is here; everything else is as the bundle was published with.
+ */
+export interface BundleEdits {
+  /** `manifest.json`. */
+  manifest?: string
+  /** `RoboSim.json`. */
+  meta?: string
+  /** Text files replaced — or added — inside a scene's archive, by the archive's path in the bundle. */
+  archives?: Record<string, Record<string, string>>
+}
+
+/** One file's new text; null puts the file back as the bundle was published with. */
+export interface FileEdit {
+  where: FileWhere
+  text: string | null
+}
+
 /** Everything a bench needs to draw its controls for the scene now in the viewport. */
 export interface LoadedInfo {
   scene_key: string
@@ -88,6 +119,8 @@ export interface LoadedInfo {
   commands: CommandInfo[]
   terminations: TerminationInfo[]
   reset_summary: string | null
+  /** The description files the scene runs on that a person changed, by name; empty as published. */
+  edits: string[]
 }
 
 /** One control step, as the RoboSim observation term saw it. */
@@ -156,6 +189,8 @@ export interface EpisodeEnd extends EpisodeResult {
   policy_id: string | null
   /** The person's own model that ran, by file name; null when the scene's policy did. */
   policy_file: string | null
+  /** The changed description files the episode ran on, as `loaded` named them; empty as published. */
+  edits: string[]
 }
 
 /** A recorded episode in RoboSim's raw layout (design §5.11): parallel arrays, one entry per frame. */
@@ -202,6 +237,12 @@ export type ToHost =
      * The host checks what the file declares against the slot before it is trusted with it.
      */
     policy_file?: PolicyFile
+    /**
+     * Description files to load the scene with. Left out: the changes kept in this browser
+     * for the bundle, if any. Null: none, and the kept ones are forgotten. Given: these
+     * replace the kept ones, and are kept.
+     */
+    edits?: BundleEdits | null
   })
   | (Correlated & { type: 'command'; command: string; value: number })
   | (Correlated & { type: 'play' })

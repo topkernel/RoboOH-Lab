@@ -19,10 +19,17 @@
  *  - A key held on a slider that waits for a switch turns the switch on while it is held. A
  *    trained policy's velocity command works that way: off the switch it samples its own
  *    commands, on it follows the sliders.
+ *  - The scene runs on files — its model, the bundle's manifest, the Lab's own description of
+ *    it — and those can be changed in the page. A change is kept in the browser, goes into
+ *    every load of that bundle from then on, and is refused as a whole if the scene will not
+ *    load with it: the scene then runs on the files as they were, and says why.
  */
 
 import type {
+  BundleEdits,
   CommandInfo,
+  FileEdit,
+  FileWhere,
   LoadedInfo,
   FromHost,
   OwnPolicy,
@@ -35,12 +42,12 @@ import type {
 } from '../shared/protocol'
 import type { ControlBinding, PolicyRole, SceneMeta, TaskDemo } from '../shared/scene'
 import { armPlugins } from './arms'
-import { fetchJson, loadEngine, loadManifestReader } from './engine'
-import { InternalsPanel, type InternalsView, type LoopView, type SceneFile } from './internals'
+import { fetchText, loadEngine, loadManifestReader } from './engine'
+import { InternalsPanel, type InternalsView, type LoopView, type SceneFile, type SceneFiles, type SceneNote } from './internals'
 import { ikPlugin, ikTerms, type IkCommand } from './ik'
+import { binaryCount, readMjz, rewriteMjz } from './mjz'
 import { describe, onnxSignature, unfit, type OnnxSignature } from './onnxMeta'
 import type {
-  Bytes,
   ByteSource,
   Catalog,
   EnginePlugins,
@@ -52,7 +59,6 @@ import type {
 import { StatusOverlay } from './overlay'
 import { plugins, random, tap, tracker } from './plugins'
 import { ScriptRunner, scripts, type ScriptArm } from './scripts'
-import { readMjz } from './mjz'
 import { AgentTools, type ToolContext } from './tools'
 import type { Sender, Transport } from './transport'
 
@@ -75,6 +81,21 @@ interface Loaded {
   projectId: string
   sceneId: string
   info: LoadedInfo
+  /** Built on changed files. A policy swapped in place leaves the model as it was built. */
+  rebuilt: boolean
+}
+
+/** One bundle's documents as the scene in the viewport was loaded from them. */
+interface SceneBundle {
+  /** An absolute URL ending in a slash. */
+  baseUrl: string
+  buildId: string
+  /** As published. */
+  published: { manifest: string; meta: string | null }
+  /** As the scene runs on them. */
+  edits: BundleEdits
+  /** The scene's archive, by its path in the bundle. */
+  archive: string | null
 }
 
 type LoadRequest = Extract<ToHost, { type: 'load' }>
@@ -83,17 +104,149 @@ interface Reply {
   (response: FromHost): void
 }
 
-/** Reads a document-relative path under `base`, an absolute URL ending in a slash. */
-const byteSource =
-  (base: string): ByteSource =>
-  (relPath) =>
-  async () => {
-    // Revalidated with the server, as the manifest is: a bundle rebuilt in place must not
-    // be served from the browser's cache with its old scene or policies.
-    const response = await fetch(new URL(relPath, base), { cache: 'no-cache' })
-    if (!response.ok) throw new Error(`场景文件读取失败：${relPath}（HTTP ${response.status}）`)
-    return response.arrayBuffer()
+/** Reads a file of a bundle under `base`, an absolute URL ending in a slash. */
+async function fetchBytes(base: string, relPath: string): Promise<ArrayBuffer> {
+  // Revalidated with the server, as the manifest is: a bundle rebuilt in place must not be
+  // served from the browser's cache with its old scene or policies.
+  const response = await fetch(new URL(relPath, base), { cache: 'no-cache' })
+  if (!response.ok) throw new Error(`场景文件读取失败：${relPath}（HTTP ${response.status}）`)
+  return response.arrayBuffer()
+}
+
+/** Where the browser keeps the description files changed in the page, by bundle. */
+const EDITS_KEY = 'robosim.lab.edits'
+
+/** Said with every refusal of changed files: what became of the scene, and the way back. */
+const EDIT_FIX =
+  '场景已经按改动之前的文件重新加载。回到「看内部 → 场景文件」改好再应用，或把文件改回发布时的内容。'
+/** Said where what was refused had been kept from an earlier visit: it is not kept any more. */
+const EDIT_FORGOTTEN =
+  '浏览器里保存的这些修改没能加载，已经去掉了；场景按发布时的文件在运行。要再改，回到「看内部 → 场景文件」。'
+
+/** A text file the panel will not offer to change: larger than any description file here. */
+const LARGEST_EDITABLE = 200_000
+
+const hasEdits = (edits: BundleEdits): boolean =>
+  edits.manifest !== undefined || edits.meta !== undefined || Object.keys(edits.archives ?? {}).length > 0
+
+/** The description files a browser kept for each bundle; only what reads back as edits. */
+function keptEdits(): Map<string, BundleEdits> {
+  const kept = new Map<string, BundleEdits>()
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(EDITS_KEY) ?? '{}')
+    const byBuild = stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : {}
+    for (const [build, value] of Object.entries(byBuild)) {
+      const edits = cleanEdits(value)
+      if (hasEdits(edits)) kept.set(build, edits)
+    }
+  } catch {
+    // Nothing kept that can be read — or nowhere to keep anything.
   }
+  return kept
+}
+
+/** Of what came as changes, only the text: a message is taken as it arrives. */
+function cleanEdits(value: unknown): BundleEdits {
+  const records = (held: unknown): Record<string, unknown> =>
+    held && typeof held === 'object' ? (held as Record<string, unknown>) : {}
+  const texts = (held: unknown): Record<string, string> =>
+    Object.fromEntries(Object.entries(records(held)).filter((pair): pair is [string, string] => typeof pair[1] === 'string'))
+  const record = records(value)
+  const edits: BundleEdits = {}
+  if (typeof record.manifest === 'string') edits.manifest = record.manifest
+  if (typeof record.meta === 'string') edits.meta = record.meta
+  const archives: Record<string, Record<string, string>> = {}
+  for (const [archive, entries] of Object.entries(records(record.archives))) {
+    const files = texts(entries)
+    if (Object.keys(files).length > 0) archives[archive] = files
+  }
+  if (Object.keys(archives).length > 0) edits.archives = archives
+  return edits
+}
+
+/** The edits a set of changes makes of the ones before: a file's text replaced, or put back. */
+function mergeEdits(before: BundleEdits, changes: readonly FileEdit[]): BundleEdits {
+  const edits: BundleEdits = { ...before }
+  const put = (file: 'manifest' | 'meta', text: string | null): void => {
+    if (text === null) delete edits[file]
+    else edits[file] = text
+  }
+  // The archive maps are copied before a file is set in one: `before` stays as it was.
+  const archives: Record<string, Record<string, string>> = Object.fromEntries(
+    Object.entries(before.archives ?? {}).map(([archive, entries]) => [archive, { ...entries }]),
+  )
+  for (const { where, text } of changes) {
+    if (where.kind === 'manifest' || where.kind === 'meta') put(where.kind, text)
+    else {
+      const entries = archives[where.archive] ?? {}
+      if (text === null) delete entries[where.entry]
+      else entries[where.entry] = text
+      if (Object.keys(entries).length > 0) archives[where.archive] = entries
+      else delete archives[where.archive]
+    }
+  }
+  if (Object.keys(archives).length > 0) edits.archives = archives
+  else delete edits.archives
+  return edits
+}
+
+/** A changed JSON document. One that is not JSON is refused here, before anything is loaded. */
+function editedJson(text: string, name: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch (error) {
+    throw new SimHostError(
+      'bad_edit',
+      `改过的 ${name} 读不出来：${reasonOf(error)}`,
+      '多半是多了或少了逗号、引号或括号没配上。' + EDIT_FIX,
+    )
+  }
+}
+
+/** The Lab's description of a bundle as published: none where there is none, or none that is JSON. */
+function publishedMeta(text: string | null): unknown {
+  try {
+    return text === null ? null : JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+/** The scene's archive, by its path in the bundle, as the manifest names it. */
+function archiveOf(document: unknown, projectId: string, sceneId: string): string | null {
+  const projects = (document as { projects?: unknown } | null)?.projects
+  if (!Array.isArray(projects)) return null
+  const project = projects.find((item) => (item as { id?: unknown } | null)?.id === projectId) as
+    | { scenes?: unknown }
+    | undefined
+  const scene = (project?.scenes as unknown[] | undefined)?.find(
+    (item) => (item as { id?: unknown } | null)?.id === sceneId,
+  ) as { scene?: unknown } | undefined
+  return typeof scene?.scene === 'string' ? `${projectId}/${sceneId}/${scene.scene}` : null
+}
+
+/** The files a person changed, as the page names them. */
+function editedNames(
+  edits: BundleEdits,
+  published: { manifest: string; meta: string | null },
+  archive: string | null,
+  /** The archive's text files as published; read only where files of it were changed. */
+  publishedFiles: Record<string, string>,
+): string[] {
+  const names: string[] = []
+  if (edits.manifest !== undefined && edits.manifest !== published.manifest) names.push('manifest.json')
+  if (edits.meta !== undefined && edits.meta !== published.meta) names.push('RoboSim.json')
+  if (archive === null) return names
+  for (const [entry, text] of Object.entries(edits.archives?.[archive] ?? {})) {
+    if (text !== publishedFiles[entry]) names.push(entryName(archive, entry))
+  }
+  return names
+}
+
+/** A file of an archive as the page names it. */
+function entryName(archive: string, entry: string): string {
+  return `${archive.slice(archive.lastIndexOf('/') + 1)} 里的 ${entry}`
+}
 
 /** What the key pressed most recently among those held does. */
 const lastHeld = (keys: Map<string, ControlBinding>): ControlBinding | undefined => [...keys.values()].at(-1)
@@ -223,6 +376,8 @@ export class SimHost {
   /** "event" when the MDP has the RoboSim reset term, else the engine's episode counter. */
   private resetReporting: 'event' | 'engine' = 'engine'
   private lastLoad: LoadRequest | null = null
+  /** The request the scene showing was loaded by, as asked: a change to its files is a change to it. */
+  private shown: LoadRequest | null = null
 
   // commands, by id "<group>:<input>"
   private commandDefaults = new Map<string, number>()
@@ -276,9 +431,13 @@ export class SimHost {
   private readonly status: StatusOverlay
   /** "看内部": the panel over the viewport. It reads the scene as it stands, never a copy of it. */
   private readonly internals: InternalsPanel
-  /** The scene's model as it was handed to the engine, to be read again for the panel. */
-  private model: Bytes | null = null
-  private sceneFiles: Promise<SceneFile[]> | null = null
+  /** The bundle the scene in the viewport was loaded from, as published and as changed. */
+  private bundle: SceneBundle | null = null
+  private sceneFiles: Promise<SceneFiles> | null = null
+  /** The description files a person changed, by bundle; kept in the browser across visits. */
+  private readonly kept: Map<string, BundleEdits> = keptEdits()
+  /** How many scenes have been loaded: what the panel draws once per load is drawn again for each. */
+  private loads = 0
 
   constructor(
     private readonly viewport: HTMLElement,
@@ -295,6 +454,7 @@ export class SimHost {
       viewport,
       () => this.internalsView(),
       () => this.readSceneFiles(),
+      { apply: (changes) => this.applyEdits(changes) },
       (open) => this.transport.emitToPage({ type: 'internals', open }),
     )
     if (options.internalsButton === false) this.internals.hideButton()
@@ -343,6 +503,7 @@ export class SimHost {
     }
     const meta = this.meta
     return {
+      loads: this.loads,
       scene:
         meta && info
           ? {
@@ -359,6 +520,7 @@ export class SimHost {
               },
               simplifications: meta.simplifications,
               reset: meta.reset,
+              edits: info.edits,
             }
           : null,
       loop,
@@ -370,21 +532,79 @@ export class SimHost {
     }
   }
 
-  /** The scene's own files: the definition it was generated from, and the model in its archive. */
-  private readSceneFiles(): Promise<SceneFile[]> {
-    if (!this.sceneFiles) {
-      const model = this.model
-      this.sceneFiles = (async () => {
-        if (!model) return []
-        const bytes = typeof model === 'function' ? await model() : model
-        const files: SceneFile[] = [
-          { name: '场景的定义（RoboSim.json 里这个场景的部分）', text: JSON.stringify(this.meta, null, 2) },
-        ]
-        for (const [name, text] of Object.entries(await readMjz(bytes))) files.push({ name, text })
-        return files
-      })()
-    }
+  /** The scene's own files, as the scene runs on them: as published where nobody changed them. */
+  private readSceneFiles(): Promise<SceneFiles> {
+    if (!this.sceneFiles) this.sceneFiles = this.sceneFilesOf()
     return this.sceneFiles
+  }
+
+  private async sceneFilesOf(): Promise<SceneFiles> {
+    const bundle = this.bundle
+    if (!bundle) return { build_id: '', files: [] }
+    const { edits, published, archive } = bundle
+    const files: (SceneFile | SceneNote)[] = []
+    if (this.meta) {
+      files.push({
+        name: 'RoboSim.json 里这个场景的部分',
+        what: '整个 RoboSim.json 里属于这个场景的那一段，单独列出来好找。要改，改下面的整个文件。',
+        text: JSON.stringify(this.meta, null, 2),
+        published: '',
+        where: null,
+      })
+    }
+    // A document the bundle does not have, and nobody added, is not listed.
+    const document = (where: FileWhere, name: string, what: string, was: string | null, now: string | undefined): void => {
+      const text = now ?? was
+      if (text !== null) files.push({ name, what, text, published: was, where })
+    }
+    document(
+      { kind: 'manifest' },
+      'manifest.json',
+      '场景包的清单：每个场景有哪些策略，观测、动作、指令、终止条件各由哪些项组成。引擎读的就是它。',
+      published.manifest,
+      edits.manifest,
+    )
+    document(
+      { kind: 'meta' },
+      'RoboSim.json',
+      'RoboSim 对场景的说明：名字、描述、按键绑的是哪条指令、终止条件的中文名、每回合从哪里开始。页面和「看内部」读它，引擎不读。',
+      published.meta,
+      edits.meta,
+    )
+    if (archive && archive.endsWith('.mjz')) {
+      const bytes = await fetchBytes(bundle.baseUrl, archive)
+      const was = await readMjz(bytes)
+      const now = edits.archives?.[archive] ?? {}
+      for (const entry of [...new Set([...Object.keys(was), ...Object.keys(now)])]) {
+        const text = now[entry] ?? was[entry] ?? ''
+        files.push({
+          name: entryName(archive, entry),
+          what: '场景的模型（MJCF）：机器人、物体、关节、执行器、重力、时间步长。引擎按这个文件建模型。',
+          text,
+          published: was[entry] ?? null,
+          // Too large to be worked on in a box on a page.
+          where: text.length <= LARGEST_EDITABLE ? { kind: 'archive', archive, entry } : null,
+        })
+      }
+      const others = binaryCount(bytes)
+      if (others > 0) {
+        files.push({
+          name: `${archive.slice(archive.lastIndexOf('/') + 1)} 里的二进制文件`,
+          text: `另有 ${others} 个二进制文件（网格、贴图等）。这里原样带着走，不改。`,
+        })
+      }
+    } else if (archive) {
+      files.push({
+        name: archive.slice(archive.lastIndexOf('/') + 1),
+        text: '模型是编译过的二进制文件，这里看不到内容，也改不了。',
+      })
+    }
+    // The networks are not files of text: said once, under them all.
+    files.push({
+      name: '策略的网络（policy/*.onnx）与追踪出来的算子（mdp/ 下）',
+      text: '训练时导出的二进制，不在这里改。要换一个网络，用顶栏的「载入本地 ONNX」。',
+    })
+    return { build_id: bundle.buildId, files }
   }
 
   /** What an agent's tools see of the scene in the viewport, read as it is used. */
@@ -452,18 +672,36 @@ export class SimHost {
 
   /** One model operation at a time: a load asked for later waits for the one before it. */
   handle(message: WsToHost, from: Sender): void {
-    const respond: Reply = (response) => {
+    const reply: Reply = (response) => {
       const withId = { ...response, request_id: message.request_id }
       if (from === 'backend') this.transport.emit(withId)
       else this.transport.emitToPage(withId)
     }
+    this.settled(message, reply).catch((error: unknown) => this.report(error, reply))
+  }
+
+  /**
+   * A load asked for from inside the viewport — a person changing the scene's files — told
+   * to the page as any other, and answered here once it is over: resolved when the scene is
+   * up on what was asked for, rejected with what went wrong.
+   */
+  private ask(message: WsToHost): Promise<void> {
+    const reply: Reply = (response) => this.transport.emitToPage(response)
+    return this.settled(message, reply).catch((error: unknown) => {
+      this.report(error, reply)
+      throw error
+    })
+  }
+
+  /** Runs the message once the one before it is done; rejects with what its handling threw. */
+  private settled(message: WsToHost, reply: Reply): Promise<void> {
     // A tool call may run for seconds, and one runs at a time, on a queue of its own: a ping, a
     // pause or a load is not kept waiting behind an arm's journey.
     if (message.type === 'tool_call') {
-      this.tools
+      return this.tools
         .submit(message)
         .then((outcome) =>
-          respond({
+          reply({
             type: 'tool_result',
             call_id: message.call_id,
             session_id: message.session_id,
@@ -471,12 +709,10 @@ export class SimHost {
             ...outcome,
           }),
         )
-        .catch((error: unknown) => this.report(error, respond))
-      return
     }
-    const task = this.queue.then(() => this.dispatch(message, respond))
+    const task = this.queue.then(() => this.dispatch(message, reply))
     this.queue = task.catch(() => undefined)
-    task.catch((error: unknown) => this.report(error, respond))
+    return task
   }
 
   private report(error: unknown, respond: Reply): void {
@@ -567,50 +803,194 @@ export class SimHost {
   // ── loading ────────────────────────────────────────────────────────────────────────────
 
   private async load(message: LoadRequest): Promise<void> {
-    this.lastLoad = message
+    const { edits, before } = this.askEdits(message)
+    // Edits named in the message replace the ones kept for the bundle, and are kept from then
+    // on: a later load that names none — a retry, a policy switch — finds them there.
+    this.lastLoad = { ...message, edits: undefined }
     this.loading = true
+    let up = false
     try {
-      await this.loadScene(message)
+      await this.loadScene(message, edits)
+      up = true
     } catch (error) {
-      // "Retry" asks for the scene with its own policy: a file that would not go on is not
-      // sent again.
-      if (message.policy_file && this.lastLoad === message) this.lastLoad = { ...message, policy_file: undefined }
-      throw error
+      // Said after the fact where the scene is up all the same: on its own policy, a person's
+      // model having failed; on the files as they were, changed files having been refused.
+      const saidLate = error instanceof SimHostError && error.code === 'own_policy_failed'
+      if (saidLate) up = true
+      if (!(error instanceof SimHostError) || error.code !== 'bad_edit') throw error
+      // What to go on with: what was kept before this message asked for changes of its own. A
+      // message that named none loaded what was kept, and that would not load: nothing is kept
+      // then, and the scene runs as published — nobody is left with a bundle they cannot open.
+      const back = message.edits === undefined ? {} : before
+      this.keepEdits(message.build_id, back)
+      this.status.show('改过的文件没能加载，正在放回原来的文件…')
+      await this.loadScene(message, back)
+      up = true
+      throw hasEdits(before) && !hasEdits(back) ? new SimHostError('bad_edit', error.message, EDIT_FORGOTTEN) : error
     } finally {
       this.loading = false
+      // "Retry" asks for the scene with its own policy: a file that did not go on is not sent again.
+      if (this.lastLoad.policy_file && this.lastLoad.policy_file.name !== this.loaded?.info.policy_file?.name) {
+        this.lastLoad = { ...this.lastLoad, policy_file: undefined }
+      }
+      if (up) this.shown = this.lastLoad
     }
   }
 
-  private async loadScene(message: LoadRequest): Promise<void> {
+  /** The edits the message asks to load with; those kept for its bundle where it names none. */
+  private askEdits(message: LoadRequest): { edits: BundleEdits; before: BundleEdits } {
+    const before = this.kept.get(message.build_id) ?? {}
+    if (message.edits === undefined) return { edits: before, before }
+    const edits = message.edits === null ? {} : cleanEdits(message.edits)
+    if (!this.keepEdits(message.build_id, edits)) {
+      throw new SimHostError(
+        'edits_unkept',
+        '浏览器里存不下这些修改：这个页面的本地存储满了，或者被挡住了',
+        '修改要存在这个浏览器里，下次打开才还在，所以这些修改没有应用。清掉一些网站数据再试。',
+      )
+    }
+    return { edits, before }
+  }
+
+  /**
+   * Keeps a bundle's changed files in the browser, in place of whatever was kept. False where
+   * there was no room for them, and then nothing has changed.
+   */
+  private keepEdits(build: string, edits: BundleEdits): boolean {
+    const had = this.kept.get(build)
+    try {
+      if (hasEdits(edits)) this.kept.set(build, edits)
+      else this.kept.delete(build)
+      if (this.kept.size > 0) localStorage.setItem(EDITS_KEY, JSON.stringify(Object.fromEntries(this.kept)))
+      else localStorage.removeItem(EDITS_KEY)
+      return true
+    } catch {
+      if (had) this.kept.set(build, had)
+      else this.kept.delete(build)
+      return false
+    }
+  }
+
+  /**
+   * Changes the scene's description files and loads the scene again on them. Each change
+   * names a file and its new text, null being the file as published; null in place of all of
+   * them puts every file of the bundle back.
+   */
+  applyEdits(changes: readonly FileEdit[] | null): Promise<void> {
+    const { build_id } = this.needScene().info
+    // Asked for as it was asked for: a project and a scene left to the bundle's default are
+    // left so again, and so are the policy, the seed and a person's own model — so that what
+    // the change does is seen against the episode before it.
+    const shown = this.shown
+    if (!shown || shown.build_id !== build_id) throw new SimHostError('no_scene', '这个场景不是这样加载进来的，改不了它的文件')
+    const edits = changes === null ? null : mergeEdits(this.kept.get(build_id) ?? {}, changes)
+    return this.ask({ ...shown, edits })
+  }
+
+  private async loadScene(message: LoadRequest, edits: BundleEdits): Promise<void> {
     // Whatever an agent had asked of the old scene is not carried into the new one.
     this.tools.abort()
     // The site's own copy of the bundle — `sim/<build_id>/` under whatever path the app itself is
     // at — unless the message says it is served from somewhere else.
     const baseUrl = `${(message.base_path ?? `${import.meta.env.BASE_URL}sim/${message.build_id}/`).replace(/\/+$/, '')}/`
+    const absolute = new URL(baseUrl, window.location.href).href
     // Seeded before the load, because the first episode starts inside it.
     random.seed(message.seed ?? Number.NaN)
 
-    const [document, build] = await Promise.all([
-      fetchJson(`${baseUrl}manifest.json`, '场景包的 manifest.json'),
-      fetchJson(`${baseUrl}RoboSim.json`, '场景包的 RoboSim.json').catch(() => null),
+    // Each file of the bundle is fetched once per load, whoever asks: the manifest's reader,
+    // the engine, the look taken at a changed archive.
+    const fetched = new Map<string, Promise<ArrayBuffer>>()
+    const bytes = (relPath: string): Promise<ArrayBuffer> => {
+      let got = fetched.get(relPath)
+      if (!got) fetched.set(relPath, (got = fetchBytes(absolute, relPath)))
+      return got
+    }
+    const source: ByteSource = (relPath) => {
+      // An archive with changed files is the published one, rewritten around them.
+      const changed = edits.archives?.[relPath]
+      return changed && Object.keys(changed).length > 0
+        ? async () => rewriteMjz(await bytes(relPath), changed)
+        : async () => bytes(relPath)
+    }
+
+    const [manifestText, metaText] = await Promise.all([
+      fetchText(`${baseUrl}manifest.json`, '场景包的 manifest.json'),
+      fetchText(`${baseUrl}RoboSim.json`, '场景包的 RoboSim.json').catch(() => null),
     ])
-    const catalog: Catalog = (await loadManifestReader()).parseManifest(
-      document as object,
-      byteSource(new URL(baseUrl, window.location.href).href),
+    const published = { manifest: manifestText, meta: metaText }
+    const manifest = edits.manifest === undefined ? JSON.parse(manifestText) : editedJson(edits.manifest, 'manifest.json')
+    const catalog: Catalog = await (async () => {
+      const reader = await loadManifestReader()
+      try {
+        return reader.parseManifest(manifest, source)
+      } catch (error) {
+        // The reader refuses paths outside the bundle and names it does not know: in a manifest
+        // a person changed, that is the change's doing.
+        if (edits.manifest === undefined) throw error
+        throw new SimHostError('bad_edit', `改过的 manifest.json 引擎的清单读取器不接受：${reasonOf(error)}`, EDIT_FIX)
+      }
+    })()
+    // What is asked for by id. In a manifest a person changed, something not being there is
+    // the change's doing.
+    const askedFor = <T>(find: () => T): T => {
+      try {
+        return find()
+      } catch (error) {
+        if (edits.manifest === undefined || !(error instanceof SimHostError)) throw error
+        throw new SimHostError('bad_edit', `改过的 manifest.json 里找不到所要的：${error.message}`, EDIT_FIX)
+      }
+    }
+    const project = askedFor(() =>
+      message.project_id ? this.pick(catalog.projects, message.project_id, '工程') : catalog.projects[0],
     )
-    const project = message.project_id ? this.pick(catalog.projects, message.project_id, '工程') : catalog.projects[0]
     if (!project) throw new SimHostError('empty_build', '这个场景包里没有工程')
-    const sceneEntry = message.scene_id ? this.pick(project.scenes, message.scene_id, '场景') : project.scenes[0]
+    const sceneEntry = askedFor(() =>
+      message.scene_id ? this.pick(project.scenes, message.scene_id, '场景') : project.scenes[0],
+    )
     if (!sceneEntry) throw new SimHostError('empty_project', `工程「${project.name}」里没有场景`)
+    // The Lab's own description: what a scene says of itself to the page. None at all, or
+    // none that is JSON as published, is no description; one that is not JSON, when changed,
+    // is refused.
+    const build: unknown = edits.meta !== undefined ? editedJson(edits.meta, 'RoboSim.json') : publishedMeta(metaText)
     const sceneMeta = sceneDescription(build, project.id, sceneEntry.id)
     // Asked for by id; not asked for at all, the scene's own choice; null, none.
     const asked = message.policy_id === undefined ? (sceneMeta?.default_policy ?? null) : message.policy_id
-    const policyEntry = asked ? this.pick(sceneEntry.policies, asked, '策略') : null
+    const policyEntry = askedFor(() => (asked ? this.pick(sceneEntry.policies, asked, '策略') : null))
     const described = policyEntry ? sceneMeta?.policies.find((policy) => policy.id === policyEntry.id) : undefined
     const role: PolicyRole | null = policyEntry ? (described?.role ?? 'policy') : null
     // What the page calls them, where it says; the bundle's own names otherwise.
     const sceneName = sceneMeta?.name ?? sceneEntry.name
     const policyName = described?.name ?? policyEntry?.name ?? null
+
+    // Changed files go into the archive where they are, never beside what it has: the engine
+    // takes the last XML at the archive's root for the model, so one added there would be
+    // read in its place.
+    const archive = archiveOf(manifest, project.id, sceneEntry.id)
+    const archiveEdits = archive === null ? undefined : edits.archives?.[archive]
+    let publishedFiles: Record<string, string> = {}
+    if (archive !== null && archiveEdits && Object.keys(archiveEdits).length > 0) {
+      publishedFiles = await readMjz(await bytes(archive))
+      const unknown = Object.keys(archiveEdits).filter((entry) => !(entry in publishedFiles))
+      if (unknown.length > 0) {
+        const name = archive.slice(archive.lastIndexOf('/') + 1)
+        throw new SimHostError(
+          'bad_edit',
+          `${name} 里没有「${unknown.join('、')}」：这里只改归档里已有的文件，不新增`,
+          EDIT_FIX,
+        )
+      }
+    }
+    // Whether the scene that is showing is the one asked for.
+    const sameScene =
+      this.loaded !== null &&
+      this.loaded.baseUrl === baseUrl &&
+      this.loaded.projectId === project.id &&
+      this.loaded.sceneId === sceneEntry.id
+    // Changed files the engine reads: the model, or the policy's definition. On them the
+    // scene is built again. So it is when there are none now but the scene that is showing
+    // was built on some: they stay in its model and its policy until it is built again.
+    const changed = edits.manifest !== undefined || Object.keys(archiveEdits ?? {}).length > 0
+    const rebuild = changed || (sameScene && this.loaded?.rebuilt === true)
 
     // `buildScene()` resolves the default policy's bytes; the asked-for one is attached here.
     const sceneInput = await sceneEntry.buildScene()
@@ -631,10 +1011,6 @@ export class SimHost {
       : null
     let policyInput: PolicyInput | null = own?.input ?? bundled
     sceneInput.policy = policyInput
-    // The panel shows the files of the scene that is being loaded, not of the one before.
-    this.model = sceneInput.model
-    this.sceneFiles = null
-    this.internals.sceneChanged()
     // A termination with a time limit gives the episode its budget; the shortest such wins.
     const limits = Object.values(policyInput?.config.terminations ?? {})
       .map((term) => Number((term as { episode_length_s?: unknown }).episode_length_s))
@@ -660,23 +1036,29 @@ export class SimHost {
     tracker.current = null
     tracker.lastClosed = null
     this.reportedEnds.clear()
-    const sameScene =
-      this.loaded !== null &&
-      this.loaded.baseUrl === baseUrl &&
-      this.loaded.projectId === project.id &&
-      this.loaded.sceneId === sceneEntry.id
     // Held at an episode's end when its policy is changed, the scene goes on with the new
     // policy's first episode, as a scene newly loaded does; paused by hand, it stays paused.
-    const resume = sameScene && engine.getState().mdp.frozenBy != null
+    const standing = engine.getState()
+    const resume = sameScene && standing.mdp.frozenBy != null
     this.status.show(`正在加载「${sceneName}」…`)
+    /** Puts a policy in the engine: the scene built again around it, or else the policy swapped in place. */
+    const install = async (policy: PolicyInput | null): Promise<void> => {
+      sceneInput.policy = policy
+      if (sameScene && !rebuild) await engine.setPolicy(policy)
+      else await engine.loadScene(sceneInput)
+    }
+    /** Why the engine would not run what it was given. Changed files come first: the scene will be loaded again without what was changed since, which is for the caller to do. */
+    const blame = (error: unknown): SimHostError =>
+      changed
+        ? new SimHostError('bad_edit', `改过的文件放进「${sceneName}」后引擎没能加载：${reasonOf(error)}`, EDIT_FIX)
+        : this.loadFailed(sceneName, error)
     // Set when the slot took a person's own model and the engine could not run it: the scene
     // goes on with its own policy, and the page hears of the file once it is up.
     let failure: SimHostError | null = null
     try {
-      if (sameScene) await engine.setPolicy(policyInput)
-      else await engine.loadScene(sceneInput)
+      await install(policyInput)
     } catch (error) {
-      if (!own) throw this.loadFailed(sceneName, error)
+      if (!own) throw blame(error)
       // What the file declares of itself fit; its graph did not. The engine keeps nothing of a
       // policy that fails, so the scene's own goes back in rather than none.
       failure = new SimHostError(
@@ -685,14 +1067,12 @@ export class SimHost {
         '文件声明的输入输出是对的，问题在计算图里面。场景已经放回自己的策略在跑；换一个导出的文件再试。',
       )
       policyInput = bundled
-      sceneInput.policy = policyInput
       this.status.show(`「${own.shown.name}」没能运行，正在放回「${sceneName}」自己的策略…`)
       own = null
       try {
-        if (sameScene) await engine.setPolicy(policyInput)
-        else await engine.loadScene(sceneInput)
+        await install(policyInput)
       } catch (again) {
-        throw this.loadFailed(sceneName, again)
+        throw blame(again)
       }
     }
 
@@ -709,6 +1089,8 @@ export class SimHost {
       if (control.jog || control.toggle) this.keyed.add(control.command)
     }
     if (!sameScene || resume) engine.play()
+    // A scene built again comes up running, whatever it was: paused by hand, it is paused again.
+    else if (rebuild && standing.phase === 'paused') engine.pause()
     this.hideRays(policyInput)
 
     const state = engine.getState()
@@ -744,8 +1126,13 @@ export class SimHost {
         label: sceneMeta?.terminations[term.name] ?? term.name,
       })),
       reset_summary: sceneMeta?.reset?.summary ?? null,
+      edits: editedNames(edits, published, archive, publishedFiles),
     }
-    this.loaded = { baseUrl, projectId: project.id, sceneId: sceneEntry.id, info }
+    this.loaded = { baseUrl, projectId: project.id, sceneId: sceneEntry.id, info, rebuilt: changed }
+    this.bundle = { baseUrl: absolute, buildId: message.build_id, published, edits, archive }
+    // The panel reads the files of the scene that is up now, and draws itself again for it.
+    this.sceneFiles = null
+    this.loads += 1
     // Whatever the load did to the engine's counters is not an episode ending: start from here.
     const after = engine.getState().mdp
     this.lastMdpEpisode = after.episode
@@ -1280,6 +1667,7 @@ export class SimHost {
       final_joint_pos: finalJointPos,
       policy_id: this.loaded?.info.policy_id ?? null,
       policy_file: this.loaded?.info.policy_file?.name ?? null,
+      edits: [...(this.loaded?.info.edits ?? [])],
     }
     this.lastEnd = { episode, term: ended, steps }
     this.transport.emit(end)

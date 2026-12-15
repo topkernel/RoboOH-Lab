@@ -12,7 +12,8 @@
  *
  * Opened on its own, a person's own model can be put in the scene's policy slot from a button
  * over the viewport: the file is read there, checked against the slot, and goes no further
- * than the engine.
+ * than the engine. The scene's own files — its model, the bundle's manifest — are in "看内部",
+ * and can be changed there.
  */
 
 import { fetchJson } from './engine'
@@ -101,8 +102,9 @@ if (alone) {
   })
   viewport.append(input, button)
 
-  // With no page around it, what becomes of a file is said over the viewport.
-  const refused = new Set(['not_onnx', 'policy_mismatch', 'no_policy_slot', 'own_policy_failed'])
+  // With no page around it, what becomes of a file is said over the viewport: a person's own
+  // model, or a description file they changed.
+  const refused = new Set(['not_onnx', 'policy_mismatch', 'no_policy_slot', 'own_policy_failed', 'bad_edit', 'edits_unkept'])
   react = (message) => {
     if (message.type === 'loaded') button.hidden = !host.sceneMeta?.policies.length
     if (message.type === 'loaded' && message.policy_file) {

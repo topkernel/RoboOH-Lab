@@ -5,13 +5,14 @@
  * policy was given and what it answered, what each command is set to, which end conditions hold,
  * where an arm was told to go against where it is and which of its joints are at their limits.
  * With them come the scene's own files — the model it runs on, the definition it was built from
- * — and the code that is running, which is this project's source read in as it is, not a copy
- * kept beside it.
+ * — which can be changed here, and the code that is running, which is this project's source
+ * read in as it is, not a copy kept beside it.
  *
  * Nothing is interpreted beyond rounding and a bar drawn between two limits: where a hand falls
  * short of its goal the panel says how far, and leaves the reason to the joints it marks.
  */
 
+import type { FileEdit, FileWhere } from '../shared/protocol'
 import type { ArmSnapshot } from './ik'
 import armsSource from './arms.ts?raw'
 import hostSource from './host.ts?raw'
@@ -49,18 +50,100 @@ export interface SceneView {
   policy: { id: string | null; name: string | null; role: string | null; action: string }
   simplifications: string[]
   reset: { summary: string; note?: string } | null
+  /** The description files the scene runs on that a person changed, by name. */
+  edits: string[]
 }
 
 export interface InternalsView {
   scene: SceneView | null
   loop: LoopView
   arms: { name: string; arm: ArmSnapshot; gripper: string | null }[]
+  /** How many scenes have been loaded: what is drawn once per scene is drawn again for each. */
+  loads: number
 }
 
 /** A file of the scene bundle, as text. */
 export interface SceneFile {
+  /** How it is named here: `manifest.json`, `scene.mjz 里的 scene.xml`. */
+  name: string
+  /** What it is to the scene, in a line. */
+  what: string
+  /** As the scene runs on it: as published, or as a person changed it. */
+  text: string
+  /** As the bundle was published with it; null where it was added here. */
+  published: string | null
+  /** Where it is, where it can be changed here; null where it cannot. */
+  where: FileWhere | null
+}
+
+/** Something said of the bundle rather than shown from it: what cannot be changed here. */
+export interface SceneNote {
   name: string
   text: string
+}
+
+export interface SceneFiles {
+  build_id: string
+  files: (SceneFile | SceneNote)[]
+}
+
+/** What the Sim Host does with changes to the scene's files. */
+export interface SceneEdits {
+  /**
+   * Changes files and loads the scene again. Each change names a file and its text, null
+   * being the file as published; null for all of them puts every file of the bundle back.
+   * Rejected with why, where the scene would not load with them — it then runs as before.
+   */
+  apply(changes: readonly FileEdit[] | null): Promise<void>
+}
+
+/**
+ * What outlives the files section being drawn again, as it is whenever a scene is loaded:
+ * a person's text that is not in effect yet, and how the last change went.
+ */
+class FileDrafts {
+  /** Text typed and not in effect: `${build_id}|${where}` → text. */
+  readonly typed = new Map<string, string>()
+  /** How the last change went, in a line; null before any. */
+  outcome: { ok: boolean; text: string } | null = null
+  /** A change is being loaded. */
+  pending = false
+  /** Whether the section stands open, so that it stands open after the scene is loaded again. */
+  open = false
+}
+
+const fileKey = (build: string, where: FileWhere): string => `${build}|${JSON.stringify(where)}`
+
+/** What "导出修改" writes and "导入修改" reads: the changed files of one bundle. */
+const EDITS_FORMAT = 'RoboSim 场景描述文件的修改'
+
+const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+function isWhere(value: unknown): value is FileWhere {
+  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
+  if (!record) return false
+  if (record.kind === 'manifest' || record.kind === 'meta') return true
+  return record.kind === 'archive' && typeof record.archive === 'string' && typeof record.entry === 'string'
+}
+
+/** An exported file read back: the changes in it, or in a line why it is not one of them. */
+function readEdits(text: string, build: string): { where: FileWhere; text: string }[] | string {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    return `不是 JSON（${reason(error)}）`
+  }
+  const record = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null
+  if (!record || !Array.isArray(record.files)) return '不是「导出修改」写出来的文件'
+  if (record.build_id !== build) return `是给场景包「${String(record.build_id)}」的，这里是「${build}」`
+  const files: { where: FileWhere; text: string }[] = []
+  for (const entry of record.files) {
+    const item = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : null
+    if (!item || !isWhere(item.where) || typeof item.text !== 'string') return '里有一项不是「哪个文件、什么文字」'
+    files.push({ where: item.where, text: item.text })
+  }
+  return files
 }
 
 interface Source {
@@ -87,15 +170,17 @@ export class InternalsPanel {
   private readonly body: HTMLElement
   private readonly updates: Update[] = []
   /** The view the sections read as they redraw; replaced at every draw, never mutated. */
-  private latest: InternalsView = { scene: null, loop: idleLoop(), arms: [] }
+  private latest: InternalsView = { scene: null, loop: idleLoop(), arms: [], loads: 0 }
   private builtFor = ''
   private open = false
   private drawnAt = 0
+  private readonly drafts = new FileDrafts()
 
   constructor(
     viewport: HTMLElement,
     private readonly view: () => InternalsView,
-    private readonly files: () => Promise<SceneFile[]>,
+    private readonly files: () => Promise<SceneFiles>,
+    private readonly edits: SceneEdits,
     /** Told whenever the panel opens or closes, by whichever hand. */
     private readonly onChange: (open: boolean) => void = () => undefined,
   ) {
@@ -165,17 +250,15 @@ export class InternalsPanel {
     if (this.open) this.draw(now, false)
   }
 
-  /** A scene was loaded, or is going away: what was drawn belongs to the one before. */
-  sceneChanged(): void {
-    this.builtFor = ''
-  }
-
   private draw(now: number, force: boolean): void {
     if (!force && now - this.drawnAt < 200) return
     this.drawnAt = now
     this.latest = this.view()
     const view = this.latest
+    // `loads` first: whatever else changed, each load draws everything again, on the scene as
+    // it stands after it.
     const signature = [
+      view.loads,
       view.scene?.key ?? '',
       view.loop.obs.names.join(','),
       view.loop.action.names.join(','),
@@ -208,7 +291,7 @@ export class InternalsPanel {
           ),
         )
       })
-      this.body.append(filesSection(this.files), codeSection())
+      this.body.append(filesSection(this.files, this.edits, this.drafts, this.updates), codeSection())
     }
     for (const update of this.updates) update()
   }
@@ -245,6 +328,10 @@ function sceneSection(scene: SceneView): HTMLElement {
     ['策略', describePolicy(scene.policy)],
     ['它做什么', scene.description],
     ['每回合开始', scene.reset?.summary ?? '（未写明）'],
+    [
+      '描述文件',
+      scene.edits.length > 0 ? `改过 ${scene.edits.length} 个：${scene.edits.join('、')}` : '和发布时的一样',
+    ],
   ]
   if (scene.reset?.note) facts.push(['要知道', scene.reset.note])
   section.append(factList(facts))
@@ -501,32 +588,214 @@ function jointsTable(read: () => ArmSnapshot | undefined, updates: Update[]): HT
   return block
 }
 
-function filesSection(files: () => Promise<SceneFile[]>): HTMLElement {
+function filesSection(
+  read: () => Promise<SceneFiles>,
+  edits: SceneEdits,
+  drafts: FileDrafts,
+  updates: Update[],
+): HTMLElement {
   const section = el('details', 'RoboSim-internals-section')
-  section.append(el('summary', '', '场景文件：它运行的模型，和它由以生成的定义'))
+  // Open as it stood: a scene loaded again on its changed files draws the section anew.
+  section.open = drafts.open
+  section.append(el('summary', '', '场景文件：它运行的模型，和它由以生成的定义 — 能看，也能改'))
   const holder = el('div')
-  holder.append(el('p', 'RoboSim-internals-empty', '展开后读取…'))
+  const summary = el('p', 'RoboSim-internals-empty', '展开后读取…')
+  holder.append(summary)
   section.append(holder)
-  section.addEventListener('toggle', () => {
-    if (!section.open || holder.childElementCount > 1) return
-    holder.replaceChildren()
-    files()
-      .then((list) => {
-        holder.replaceChildren()
-        if (list.length === 0) holder.append(el('p', 'RoboSim-internals-empty', '读不到场景文件'))
-        for (const file of list) holder.append(fileDetails(file))
-      })
+  let asked = false
+  const load = (): void => {
+    if (asked) return
+    asked = true
+    read()
+      .then((scene) => drawFiles(holder, scene, edits, drafts, updates))
       .catch((error: unknown) => {
         holder.replaceChildren(el('p', 'RoboSim-internals-empty is-failed', `读取失败：${String(error)}`))
       })
+  }
+  section.addEventListener('toggle', () => {
+    drafts.open = section.open
+    if (section.open) load()
   })
+  if (drafts.open) load()
   return section
 }
 
-function fileDetails(file: SceneFile): HTMLElement {
-  const details = el('details', 'RoboSim-internals-file')
-  details.append(el('summary', '', file.name), code(file.text.split('\n')))
-  return details
+/**
+ * The scene's files, each in a box of its own where it can be changed, and what is done with
+ * the changes. What a person typed and has not had loaded yet outlives this drawing.
+ */
+function drawFiles(
+  holder: HTMLElement,
+  scene: SceneFiles,
+  edits: SceneEdits,
+  drafts: FileDrafts,
+  updates: Update[],
+): void {
+  holder.replaceChildren()
+  const build = scene.build_id
+  const ask = el('button', 'RoboSim-internals-button is-primary', '应用并重新加载')
+  const restore = el('button', 'RoboSim-internals-button', '全部恢复原样')
+  const out = el('button', 'RoboSim-internals-button', '导出修改')
+  const into = el('button', 'RoboSim-internals-button', '导入修改')
+  const picked = el('input')
+  const outcome = el('p', 'RoboSim-internals-outcome')
+  picked.type = 'file'
+  picked.accept = '.json,application/json'
+  picked.hidden = true
+  picked.setAttribute('aria-label', '要导入的修改文件')
+  const toolbar = el('div', 'RoboSim-internals-toolbar')
+  toolbar.append(ask, restore, out, into, picked)
+  holder.append(
+    el(
+      'p',
+      'RoboSim-internals-note is-lead',
+      '这些是这个场景赖以运行的描述文件。在框里改，点「应用并重新加载」，场景就按改过的文件重新加载。修改保存在这个浏览器里（按场景包），下次打开还在，也能导出成一份文件带到别处导入；引擎不认的修改会被拒绝，场景照旧按改动之前的文件运行，原因写在下面。',
+    ),
+    toolbar,
+    outcome,
+  )
+  // Read off the drafts as the view is: a scene loaded again draws this section anew before
+  // the change has been fully said.
+  updates.push(() => {
+    ask.disabled = restore.disabled = out.disabled = into.disabled = drafts.pending
+    outcome.textContent = drafts.outcome?.text ?? ''
+    outcome.hidden = drafts.outcome === null
+    outcome.classList.toggle('is-failed', drafts.outcome !== null && !drafts.outcome.ok)
+  })
+
+  const change = async (files: readonly FileEdit[] | null, done: string): Promise<void> => {
+    drafts.pending = true
+    drafts.outcome = { ok: true, text: '正在按这些文件重新加载场景…' }
+    try {
+      await edits.apply(files)
+      drafts.outcome = { ok: true, text: done }
+    } catch (error) {
+      drafts.outcome = { ok: false, text: error instanceof Error ? error.message : String(error) }
+    } finally {
+      drafts.pending = false
+    }
+  }
+
+  const boxes: { file: SceneFile; area: HTMLTextAreaElement; note: () => void }[] = []
+  for (const file of scene.files) {
+    if (!('where' in file)) {
+      holder.append(el('p', 'RoboSim-internals-plain', `${file.name}：${file.text}`))
+      continue
+    }
+    if (file.where === null) {
+      // Read as it stands: too large to work on here, or put together from another file.
+      const details = el('details', 'RoboSim-internals-file')
+      details.append(el('summary', '', file.name), el('p', 'RoboSim-internals-note', file.what), code(file.text.split('\n')))
+      holder.append(details)
+      continue
+    }
+    const key = fileKey(build, file.where)
+    const typed = drafts.typed.get(key)
+    // Text that has come into effect is no longer a draft.
+    if (typed !== undefined && typed === file.text) drafts.typed.delete(key)
+
+    const area = el('textarea', 'RoboSim-internals-edit')
+    area.value = typed ?? file.text
+    area.spellcheck = false
+    area.setAttribute('wrap', 'off')
+    area.setAttribute('aria-label', file.name)
+    const unsaved = el('span', 'RoboSim-internals-badge is-unsaved', '还没应用')
+    const note = (): void => {
+      const draft = area.value !== file.text
+      unsaved.hidden = !draft
+      if (draft) drafts.typed.set(key, area.value)
+      else drafts.typed.delete(key)
+    }
+    area.addEventListener('input', note)
+    note()
+    const back = el('button', 'RoboSim-internals-button is-small', '改回发布时的内容')
+    back.type = 'button'
+    back.disabled = file.published === null
+    back.addEventListener('click', () => {
+      area.value = file.published ?? ''
+      note()
+    })
+    const head = el('p', 'RoboSim-internals-filehead')
+    head.append(el('strong', '', file.name))
+    if (file.text !== file.published) head.append(el('span', 'RoboSim-internals-badge is-edited', '已修改'))
+    head.append(unsaved, back)
+    const box = el('div', 'RoboSim-internals-editfile')
+    box.append(head, el('p', 'RoboSim-internals-note', file.what), area)
+    holder.append(box)
+    boxes.push({ file, area, note })
+  }
+
+  ask.type = 'button'
+  ask.addEventListener('click', () => {
+    // What differs from what the scene runs on; text back to what was published puts the file back.
+    const asked = boxes.flatMap(({ file, area }) =>
+      file.where === null || area.value === file.text
+        ? []
+        : [{ where: file.where, text: area.value === file.published ? null : area.value }],
+    )
+    if (asked.length === 0) {
+      drafts.outcome = { ok: true, text: '这些文件和场景正在用的一样，没有要应用的改动。' }
+      return
+    }
+    void change(asked, `已按改过的 ${asked.length} 个文件重新加载。`)
+  })
+  restore.type = 'button'
+  restore.addEventListener('click', () => {
+    if (!window.confirm('把这个场景包里改过的描述文件全部改回发布时的内容，并重新加载场景？')) return
+    for (const key of drafts.typed.keys()) {
+      if (key.startsWith(`${build}|`)) drafts.typed.delete(key)
+    }
+    void change(null, '已全部改回发布时的文件，场景重新加载了。')
+  })
+
+  out.type = 'button'
+  out.addEventListener('click', () => {
+    // What is in effect, not what is typed: a box may hold text that was never applied.
+    const files = scene.files.flatMap((file) =>
+      'where' in file && file.where !== null && file.text !== file.published ? [{ where: file.where, text: file.text }] : [],
+    )
+    if (files.length === 0) {
+      drafts.outcome = { ok: true, text: '没有改过的文件，没有什么可导出。' }
+      return
+    }
+    const link = el('a')
+    link.href = URL.createObjectURL(
+      new Blob([JSON.stringify({ format: EDITS_FORMAT, build_id: build, files }, null, 2)], { type: 'application/json' }),
+    )
+    link.download = `${build}.edits.json`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    drafts.outcome = {
+      ok: true,
+      text: `导出了 ${files.length} 个文件的修改：${link.download}${boxes.some(({ file, area }) => area.value !== file.text) ? '（框里还没应用的改动不在里面）' : ''}`,
+    }
+  })
+  into.type = 'button'
+  into.addEventListener('click', () => picked.click())
+  picked.addEventListener('change', () => {
+    const file = picked.files?.[0]
+    // Cleared, so that picking the same file again asks again.
+    picked.value = ''
+    if (file) {
+      void file.text().then((text) => importEdits(text, file.name))
+    }
+  })
+  /** Puts a file's changes into the boxes and applies them; what is refused stays in its box to be mended. */
+  const importEdits = async (text: string, name: string): Promise<void> => {
+    const files = readEdits(text, build)
+    if (typeof files === 'string') {
+      drafts.outcome = { ok: false, text: `「${name}」导入不了：${files}` }
+      return
+    }
+    for (const { where, text } of files) {
+      const box = boxes.find(({ file }) => file.where !== null && fileKey(build, file.where) === fileKey(build, where))
+      if (box) {
+        box.area.value = text
+        box.note()
+      }
+    }
+    await change(files, `导入了 ${files.length} 个文件的修改，场景按它们重新加载。`)
+  }
 }
 
 function codeSection(): HTMLElement {
