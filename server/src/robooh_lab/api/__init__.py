@@ -6,12 +6,13 @@ anything of its own. An error is always `{error, reason, [fix]}` (`errors.py`).
 
 from fastapi import APIRouter
 
-from . import capabilities, errors, jobs, pending, sim, system
+from . import capabilities, checkpoints, errors, jobs, pending, sim, system
 
 router = APIRouter()
-for module in (system, capabilities, jobs, sim):
+for module in (system, capabilities, jobs, checkpoints, sim):
     router.include_router(module.router)
 # Last: it answers for every `/api/...` path the modules before it did not.
 router.include_router(pending.router)
 
+#: `errors` too: the app installs its handlers before it includes the routes (app.py).
 __all__ = ["errors", "router"]

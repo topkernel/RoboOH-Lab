@@ -29,6 +29,7 @@ from robooh_lab.jobs.models import (
 )
 from robooh_lab.jobs.rl import RlTrainExecutor
 from robooh_lab.lab import assemble
+from robooh_lab.platform.capabilities import VLA_BROWSER_REPLAY_BLOCKERS
 
 
 class Filed(DryRunExecutor):
@@ -317,6 +318,62 @@ def test_the_event_stream_replays_and_then_follows(tmp_path: Path) -> None:
 
 
 # -- checkpoints, replay, scenes ---------------------------------------------------------------
+
+
+def test_checkpoints_are_listed_and_a_replay_is_queued_or_refused(tmp_path: Path) -> None:
+    # Two jobs from an earlier run, on disk before the service starts.
+    settings = make_settings(tmp_path)
+    vla = record(settings, "job_vla", JobKind.vla_train, {"dataset_repo_id": "x"})
+    touch(vla / "output" / "checkpoints" / "001000" / "pretrained_model" / "model.safetensors", 1000)
+    rl = record(settings, "job_rl", JobKind.rl_train, {"task": "jumper.tripod"})
+    run = rl / "logs" / "jumper" / "jumper.tripod" / "2026-12-14_10-00-00"
+    touch(run / "model_50.pt", 50)
+    touch(run / "model_100.pt", 100)
+    touch(run / "2026-12-14_10-00-00.onnx", 10)
+    with client_for(tmp_path, JobKind.sim_build, vla=True, mjswan=True) as client:
+        listed = client.get("/api/checkpoints").json()["checkpoints"]
+        assert [(c["id"], c["step"], c["replay"]["supported"]) for c in listed] == [
+            ("job_rl-50", 50, False),
+            ("job_rl-100", 100, True),
+            ("job_vla-1000", 1000, False),
+        ]
+
+        built = client.post(
+            "/api/checkpoints/job_rl-100/replay-build", json={"classification": {"lessons": [13]}}
+        )
+        assert built.status_code == 202, built.text
+        done = settled(client, built.json()["id"])
+        # (Filed as a build, it is the dry run that does the work: the build itself is tested with
+        # its own stand-in, in test_task_build.py.)
+        assert done["kind"] == "sim_build" and done["status"] == "completed"
+        assert done["config"] == {
+            "checkpoint_id": "job_rl-100",
+            "task": None,
+            "repo": None,
+            "classification": {"lessons": [13]},
+            "project_name": "RoboOH-Lab",
+            "toolchain": None,
+        }
+
+        # A checkpoint without an export says so before anything is queued.
+        bare = client.post("/api/checkpoints/job_rl-50/replay-build", json={})
+        assert bare.status_code == 409 and bare.json() == {
+            "error": "replay_not_supported",
+            "reason": "该检查点旁没有找到导出的 ONNX 文件",
+        }
+        # A VLA's names what stands in the way.
+        vla_answer = client.post("/api/checkpoints/job_vla-1000/replay-build", json={})
+        assert vla_answer.status_code == 501 and vla_answer.json()["error"] == "replay_not_supported"
+        assert vla_answer.json()["blockers"] == list(VLA_BROWSER_REPLAY_BLOCKERS)
+        assert client.post("/api/checkpoints/job_vla-9/replay-build", json={}).status_code == 404
+        assert client.post("/api/checkpoints/nonsense/replay-build", json={}).status_code == 404
+        # The two earlier jobs are on record too; the replay build is the only build.
+        kinds = sorted((job["kind"], job["status"]) for job in client.get("/api/jobs").json()["jobs"])
+        assert kinds == [
+            ("rl_train", "completed"),
+            ("sim_build", "completed"),
+            ("vla_train", "completed"),
+        ]
 
 
 def test_scene_bundles_are_listed_and_served_at_their_base_path(tmp_path: Path) -> None:
